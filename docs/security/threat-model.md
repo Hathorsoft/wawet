@@ -2,6 +2,12 @@
 
 Status: preliminary; v1 simulator is unauthenticated and unsuitable for public
 safety use. No security mechanism is described as implemented unless stated.
+An **experimental reference** for task 14 now exists in `wawet.security`
+(pinned local signature envelope v2 plus bounded replay/flood/corroboration
+guards); it is a research reference, not production protection, and is not a
+public trust system. See
+[protocol/road-event-v2.md](../../protocol/road-event-v2.md) and
+[ADR 0009](../architecture/adr/0009-authenticated-envelope.md).
 
 Assets: relevant fresh reports, availability on constrained links, location
 privacy, trustworthy update/recovery paths and radio compliance. Boundaries:
@@ -12,11 +18,11 @@ many pseudonyms, lie about location and compromise an individual device.
 | Threat | Implemented foundation | Missing production protection |
 | --- | --- | --- |
 | Malformed/oversized input | Exact envelope size, field bounds, controlled errors | Embedded parser fuzzing and secure BLE framing |
-| Replay/stale information | Creation/TTL expiry, bounded ID cache, duplicate/conflict rejection | Authenticated creation time and hostile clock handling |
-| Flooding | Global receive-window and retention bounds, bounded simulator queue | On-air access fairness, prioritisation and ingress controls |
+| Replay/stale information | Creation/TTL expiry, bounded ID cache, duplicate/conflict rejection; experimental bounded replay guard (new/duplicate/conflict, LRU + expiry) | Authenticated creation time and hostile clock handling |
+| Flooding | Global receive-window and retention bounds, bounded simulator queue; experimental per-key sliding-window flood guard (bounded tracked keys) | On-air access fairness, prioritisation and ingress controls |
 | False locations/reports | Radius/time checks and conservative relevance | Position plausibility, independent corroboration and trust policy |
-| Sybil identities | None | Decentralised resistance is unresolved; fresh keys are not independent people |
-| Message tampering | None | End-to-end signed envelope; signature identifies a key, not report truth |
+| Sybil identities | Experimental pinned-key registry (self-minted keys rejected at verification) | Decentralised resistance is unresolved; a pinned key is an operator choice, not an independent person |
+| Message tampering | Experimental v2 keyed HMAC envelope (domain- and key-separated; proves a pinned key signed the bytes, not report truth) | End-to-end asymmetric public scheme; signature identifies a key, not report truth |
 | BLE takeover | Design only | Authenticated pairing, replay-resistant commands, stationary consent |
 | Malicious updates | No firmware | Signed release manifests, rollback/recovery, boot validation and debug lifecycle |
 | Tracking | No persistent wire source ID | RF/IP metadata correlation and inference protections remain |
