@@ -9,6 +9,11 @@ public trust system. See
 [protocol/road-event-v2.md](../../protocol/road-event-v2.md) and
 [ADR 0009](../architecture/adr/0009-authenticated-envelope.md).
 
+The companion task 15 privacy and retention review
+([privacy.md](privacy.md)) records the wire and link-correlation position, the
+erasure and retention schedule, consent and participant-data handling, and the
+privacy threat-review findings (P1-P4).
+
 Assets: relevant fresh reports, availability on constrained links, location
 privacy, trustworthy update/recovery paths and radio compliance. Boundaries:
 physical button/GNSS, BLE phone, application payload, bearer/gateway and firmware
