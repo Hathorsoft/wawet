@@ -66,10 +66,11 @@ reference a prior ID, bound authority and preserve the original expiry.
 
 Free text, confidence, accuracy, lane/road context and extension metadata are
 not transmitted. A future version must add explicit versioned structure and
-bounds rather than appending undocumented bytes. Investigate a signed envelope
-with event-specific keys and exact signature domain separation before public
-radio pilots. Transport authentication cannot authenticate a forwarded report's
-origin by itself. There is no encryption or integrity protection in v1.
+bounds rather than appending undocumented bytes. A reference signed envelope
+with key-bound domain separation is now specified experimentally in
+[road event v2](road-event-v2.md); it is a pinned local signature, not a
+public trust system. Transport authentication cannot authenticate a forwarded
+report's origin by itself. There is no encryption or integrity protection in v1.
 
 ## Examples
 
