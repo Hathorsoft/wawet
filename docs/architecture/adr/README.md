@@ -14,3 +14,4 @@ to the documented scope, not proof of a future product. Use [the template](templ
 | [0006 licensing](0006-licensing.md) | Accepted for original work; dependency release gate unresolved |
 | [0007 device responsibilities](0007-phone-device.md) | Accepted principle; hardware selection Proposed |
 | [0008 name](0008-working-name.md) | Accepted working name; clearance unresolved |
+| [0009 pinned local signature envelope](0009-authenticated-envelope.md) | Experimental |
