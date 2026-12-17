@@ -56,3 +56,19 @@ confirmation at the radio stage. Prerequisites 04 and 05 are unchanged, no gate
 is closed by this verification, and the delivered-quote question stays open for
 the maintainer. No board was flashed, no RF was transmitted, nothing was
 purchased, and no outreach was performed.
+
+## Maintainer antenna observation — 17 December 2026
+
+The maintainer inspected a supplied LoRa antenna and reported: a
+heat-shrink-covered helical whip antenna with a short coaxial cable and
+U.FL/IPEX1.0 connector; the radiating element is approximately 45-50 mm using
+the board as a scale reference, physically shortened versus a full quarter-wave
+868 MHz element (approximately 86 mm). The maintainer could not find a
+manufacturer-confirmed gain in Heltec's documentation; the maintainer's own
+estimate is 0-2 dBi with verified gain unknown, linear polarisation and an
+approximately omnidirectional pattern.
+
+Status: the estimate is consistent with the proposed profile's "antenna gain no
+greater than 2 dBi" ceiling, but it is not a verified gain. The recorded rule
+stands: unknown antenna gain blocks profile use. Obtain vendor confirmation or
+a measured gain before any profile use; the supplied antenna is not compliance.
