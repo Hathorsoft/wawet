@@ -251,3 +251,28 @@ active rehearsal with 2,424 complete cycles and zero failures. Six new regressio
 tests and the 68-test contributor check passed, plus explicit strict driver typing.
 These are synthetic desktop observations only; no physical criteria are passed.
 See [validation](../validation.md) for exact commands, corrections and limitations.
+
+## Maintainer hardware inventory — 17 December 2026
+
+The maintainer reported the equipment currently available, superseding the
+4 October 2026 statement that no equipment was available. This is an inventory
+record from a maintainer statement, not bench evidence; no measurement, quote
+or gate closure is established by it.
+
+| Item | Class | Relevance recorded here |
+| --- | --- | --- |
+| 3x Heltec WiFi LoRa 32 V4.3 (ESP32-S3R2, SX1262, OLED, 863-870 MHz) | LoRa MCU board | Candidate radio units for tasks 02/08; a newer revision than the Heltec LoRa32 v3.0 targeted by the current design decision; firmware-target and antenna-gain verification and the proposed 10 dBm conducted ceiling still apply |
+| 2x Guition JC4827W543 4.3-inch ESP32-S3 touchscreen | MCU display board | Future MCU-application/Drive UI candidates; no Wawet port or bridge exists |
+| 1x Seeed Studio XIAO nRF52840 + Wio-SX1262 Kit | MCU plus LoRa endpoint | Constrained-endpoint candidate class; RNode support for the nRF52840 variant is unconfirmed against a frozen release |
+| 1x Raspberry Pi Pico 2 W (headerless) | RP2350 MCU board | Confirmed as a Pico, not a Pi Zero 2 W; cannot run the CPython 3.11+ host stack; not a substitute for the Linux host candidate |
+| Various Linux servers (maintainer statement; counts, OS and network details unrecorded) | Linux hosts | Available for development and as the observer/peer computer; could serve as task 03 two-host campaign hosts subject to confirming controlled private-LAN reachability, pinned RNS installs and a documented clock method |
+
+Consequences recorded for this runbook: the task 04 candidate-host gap remains
+open. No small Linux SBC is in the inventory, and the measured candidate must be
+Drive-class for T04-T09 evidence to be meaningful; a development server is not a
+Drive host candidate. Calibrated instruments, storage, supply and delivered
+quotes also remain absent. The server availability can remove the hardware
+purchase question for task 03 hosts once the private-network and clock-evidence
+conditions are confirmed, but it does not replace the task 04 candidate screen.
+No purchase, RF transmission, outreach or gate closure was performed or
+authorised by this record.
