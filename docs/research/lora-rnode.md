@@ -47,3 +47,14 @@ frozen RNode release sources in [rnode-v4-verification.md](rnode-v4-verification
 Upstream RNode firmware 1.86 supports the Heltec V4.3 PA/LNA boards, but the
 antenna gain, exact PCB revision and installer mapping remain unresolved.
 No gate or purchase decision changes.
+
+## Consolidated-MCU feasibility study — 17 December 2026
+
+A bounded desk-only study of the OPEN QUESTION above ("RNode firmware plus an
+application MCU versus a compatible constrained endpoint") is recorded in
+[mcu-consolidation-feasibility.md](mcu-consolidation-feasibility.md). It
+evaluates muReticulum (a pure MicroPython Reticulum for ESP32-S3) and the
+micropython-lib SX1262 driver, measures the desktop application working set,
+and proposes a bounded on-target spike. No board was flashed, no RF was
+transmitted, and no gate was flipped; the study informs the task-04 host
+decision without changing it.

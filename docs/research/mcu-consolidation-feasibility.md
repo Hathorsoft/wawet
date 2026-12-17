@@ -1,0 +1,211 @@
+# Consolidated-MCU feasibility - the Wawet application on the Heltec V4's ESP32-S3
+
+Date: 17 December 2026. Bounded desk-only study directed by the maintainer,
+who asked whether the application can run directly on the radio board to avoid
+the host-SBC purchase (the Raspberry Pi Zero 2 W is out of stock). Scope: desk
+research and one labelled desktop observation. No purchase, no RF, no board
+flashing, no gate flip. This informs the task-04 host decision and G01; it
+changes neither.
+
+Companion records: [rnode-v4-verification.md](rnode-v4-verification.md)
+(Heltec V4.3 board facts), [standalone-host-bench.md](standalone-host-bench.md)
+(host-candidate screen), [feasibility-gates.md](feasibility-gates.md) (gate
+records), [lora-rnode.md](lora-rnode.md) (radio research).
+
+## Question
+
+Can one consolidated board - the Heltec WiFi LoRa 32 V4's ESP32-S3 running the
+Wawet application and a MicroPython Reticulum stack itself - replace the
+host-SBC + RNode-modem split? Motivation (maintainer, 17 December 2026): lower
+cost and complexity.
+
+## Method
+
+1. Application import-surface analysis (`packages/wawet/*.py`, 17 December 2026).
+2. Desktop memory observation via the existing workload driver (labelled; it
+   never establishes physical feasibility).
+3. Community-implementation evaluation: the micropython-reticulum README and
+   the Reticulum community wiki implementations table; micropython-lib LoRa
+   driver.
+4. Licence scan of the candidate components.
+5. Datasheet-level power/cost context, labelled ESTIMATE.
+
+## Sources (frozen 17 December 2026)
+
+| # | Source | Title | URL |
+| --- | --- | --- | --- |
+| 1 | micropython-reticulum README (community) | muReticulum: pure MicroPython Reticulum for ESP32-S3/RP2040 | https://github.com/varna9000/micropython-reticulum |
+| 2 | Reticulum community wiki | Implementations (status table + feature matrix) | https://reticulum.miraheze.org/wiki/Implementations |
+| 3 | micropython-lib | `lora` package (lora-sx126x) | https://github.com/micropython/micropython-lib |
+| 4 | Repo record | [rnode-v4-verification.md](rnode-v4-verification.md): Heltec V4.3 = ESP32-S3R2 + SX1262, 28/22 dBm PA variants, 863-870 MHz | in-repo |
+| 5 | Repo record | [feasibility-gates.md](feasibility-gates.md): proposed UK profile ceiling 10 dBm conducted, antenna gain no greater than 2 dBi | in-repo |
+
+## Findings
+
+### F1 - The application port surface is small and mostly low-risk (FACT)
+
+The application core is ~822 lines across six modules (protocol 97, vehicle
+130, geo 62, transport 21, security 397, simulation 115; plus demo/scenarios
+scaffolding of 365 lines that would not ship in a device build). Import surface
+(grep, 17 December 2026): `struct`, `hmac` (new, compare_digest),
+`hashlib.sha256`, `os.urandom`, `math`, `json`, `heapq`, `collections` (deque,
+Counter, OrderedDict), `dataclasses` (dataclass, field), `typing` (Protocol,
+Literal), `uuid4`, `argparse`. MicroPython equivalents: struct, hmac, hashlib
+(uhashlib), urandom, math, json, heapq, deque and OrderedDict all exist;
+`argparse` is CLI-only and strippable; `uuid4` substitutes trivially with
+`os.urandom`; `Counter` needs a trivial substitute; `typing.Protocol/Literal`
+are static-only and strippable. The main verification item is
+`@dataclass(frozen=True)` support on the MicroPython 1.22+ ESP32-S3 build
+(micropython-lib carries a dataclasses port; frozen support unconfirmed) -
+fallback: plain class or tuple. The v2 envelope crypto (HMAC-SHA256) maps
+directly onto MicroPython hmac/hashlib.
+
+### F2 - Desktop memory observation (MEASURED, desktop; not an MCU measurement)
+
+Using the repo's workload driver (`tools/host_bench_workload.py --mode check`,
+which reaches occupancy 1024 - 1025 received, then closed; the driver's own
+JSONL labels it "Synthetic unauthenticated workload; no physical gate
+acceptance" and its help says "Bounded synthetic host workload; never
+establishes physical feasibility"): bare CPython interpreter peak RSS 11,136
+KB; driver check-mode peak RSS 21,376 KB. The ~10.2 MB delta is application +
+driver + the full 1024-event store under CPython object overhead. CPython
+interpreter overhead dominates on desktop and does not transfer to MicroPython;
+on-target sizing of the 1024-event store remains an open measurement (spike
+phase 2 below).
+
+### F3 - muReticulum: a pure MicroPython Reticulum for ESP32-S3 exists (FACT)
+
+Source 1: muReticulum (varna9000 + AI assistance; started 2026-02-23; MIT) is a
+pure MicroPython implementation of Reticulum for ESP32-S3 and RP2040;
+wire-compatible with reference Reticulum (peers appear in MeshChat/Sideband/
+NomadNet; full LXMF messaging with delivery receipts). Interfaces: WiFi UDP,
+LoRa (via the `lora-sx126x` driver - the README reports faithful byte
+send/receive with "no FIFO offset workarounds"), TCP client. It offers a
+transport-router mode (`enable_transport`), time sync for pure-LoRa nodes
+(corroboration quorum + tolerance), and native Monocypher crypto shipped as
+`.mpy` for xtensawin (ESP32-S3): ed25519 sign 12 ms native vs 2,000 ms pure
+Python. Limitations (README): MicroPython-only (uses uhashlib, ucryptolib,
+uasyncio, micropython.const directly); LXMF single-packet content ~295 bytes;
+no propagation node. Fit note: the v2 road-event envelope is 86 bytes - within
+single-packet range. Integration note: muReticulum runs a uasyncio event loop;
+the Wawet application is synchronous and callback-based
+(`transport.subscribe`) - bridging the two is a real integration task, not a
+drop-in.
+
+### F4 - Maturity: partial, recent, and one documented discrepancy (FACT)
+
+Source 2 (wiki): micropython-reticulum status is partial; the feature matrix
+shows Core/Crypto and Networking/Interfaces and Discovery and IFAC and Link and
+Resource and LXMF present, with Networking/Transport marked partial and note
+11: "Leaf-node only (no full relay/forwarding between interfaces). Path table,
+announce handling, hop counting all work." This conflicts with source 1's
+transport-router example - the wiki may lag the README; verify on target before
+relying on relay behaviour. The project is ~10 months old and AI-assisted;
+evaluate its code and test coverage before relying on it. Mature alternatives
+(source 2): microReticulum (C++, Apache 2.0, since 2023-10-07, marked complete,
+ESP32 + nRF52 + native) - viable if a C++ integration is acceptable, but then
+the Wawet port becomes a C++ rewrite rather than a Python port. Reticulum-Go
+(0BSD, complete) is not MCU-fit; RetiNet is AGPL 3+ (copyleft - a licence
+decision; avoid by default).
+
+### F5 - The SX1262 MicroPython driver is official (FACT)
+
+Source 3: micropython-lib carries the official `lora` package (lora-sx126x:
+SX1261/SX1262 over machine.SPI, MIT). Source 1 confirms muReticulum uses it and
+reports faithful operation. The Heltec V4's SX1262 (datasheet record, source 4)
+is therefore drivable from MicroPython without RNode firmware.
+
+### F6 - Board memory: confirm before sizing (UNRESOLVED)
+
+The repo's frozen sources record the Heltec V4 MCU as ESP32-S3R2 + SX1262
+(source 4) but do not record board-level PSRAM/flash sizes. muReticulum is
+demonstrated on 2 MB-PSRAM-class boards (source 1 shopping list: Waveshare
+ESP32-S3-Zero ~$4 with 2 MB PSRAM; XIAO ESP32-S3 + Wio-SX1262 ~$25, listed as
+interoperating with RNode). Whether the 1024-event store fits alongside the
+stack on the owned boards' memory class is the key unmeasured question; confirm
+PSRAM size from the Heltec datasheet when the boards are at a machine, then
+measure on target.
+
+### F7 - Licence position (FACT + review flag)
+
+muReticulum MIT (source 1; attribution: its pure-Python Curve25519 derives from
+pure25519 by Brian Warner; native crypto wraps Monocypher); micropython-lib
+lora MIT (source 3); MicroPython MIT. Shipping any device based on these
+requires the task-01 distribution-review discipline; muReticulum's MIT licence
+is separate from the RNS reference-implementation licence terms recorded in
+[feasibility-gates.md](feasibility-gates.md) - the relationship between the two
+(protocol implementation versus RNS code licence) needs review before shipping
+anything. Consolidation bonus: it avoids shipping RNode firmware (GPLv3), at
+the cost of losing RNode's field-proven radio stack.
+
+### F8 - Power and cost context (ESTIMATE, unverified - measurement required)
+
+Board-level standby on ESP32-S3 boards is dominated by peripherals (OLED,
+regulator); T08-class standby (0.10 W, about 20 mA at 5 V) would require deep
+sleep plus peripheral power-gating - all figures require on-target measurement.
+LoRa TX at the proposed 10 dBm conducted ceiling (source 5) with the V4.3 PA/LNA
+FEM configured down from its 28 dBm default (source 4). BOM: the consolidated
+board is already owned (zero incremental cost for the study) versus the host-SBC
+route (~£15 board plus accessories); the cost advantage is plausible but
+unmeasured. Adopting consolidation would require an ADR and a maintainer
+decision on the applicability of the A02 thresholds (agreed 4 October 2026) to
+the new arrangement.
+
+### F9 - Maintainer product intent (RECORDED, 17 December 2026)
+
+The maintainer wants the device to turn off when the car is not on. This feeds
+task 11 (Automotive USB power boundary: "choose protected power boundary") and
+T08. A consolidated MCU with deep sleep and an ignition-sensing power path may
+simplify this (INFERENCE, unproven); recorded on the task-11 card.
+
+## What this study does NOT resolve
+
+- LoRa performance of the consolidated board; RF regulatory position (task 05);
+  antenna gain (still unknown - blocks profile use, unchanged by consolidation).
+- Whether the product needs mesh relay (the muReticulum leaf-node caveat may be
+  irrelevant if hazard reports are broadcast-only - open question).
+- muReticulum transport behaviour on target (F4 discrepancy).
+- On-target memory sizing (F2, F6) and the porting verification items (F1).
+- Whether T01-T09 apply to a consolidated arrangement (maintainer decision).
+
+## Recommended bounded on-target spike (requires maintainer approvals)
+
+Prerequisites: (a) flashing approval for MicroPython on a Heltec V4 (currently
+gated); (b) physical USB access - the board at a machine the agent can drive,
+or the maintainer runs prepared commands; (c) RF governance - phases 1-2 are
+no-RF (TCP/UDP interfaces only); LoRa bring-up only under the repo's RF rules
+(conducted/attenuated bench or an approved profile; none approved yet).
+
+- Phase 1 (no-RF): flash MicroPython 1.22+ (ESP32_GENERIC_S3) + muReticulum +
+  native crypto (.mpy xtensawin); run the stock example node over TCP/UDP;
+  record heap headroom and boot time (T04-class, 10 s, equivalent).
+- Phase 2 (no-RF): minimal app port - protocol.py encode/decode first (pure
+  struct/hmac surface; run the frozen v1 vectors on target as the port test),
+  then the Vehicle store with 1024 synthetic events; measure heap at full store
+  (T06-class equivalent); bridge callbacks into uasyncio.
+- Phase 3 (RF-gated): LoRa interface bring-up via lora-sx126x on the V4's
+  SX1262; interop check against an RNode reference.
+- Phase 4 (instrument-gated): power measurement once the inline logging meter
+  decision is executed (maintainer, 17 December 2026: inline logging USB meter
+  "for now").
+- Then: verdict against thresholds; if promising, an ADR + threshold review and
+  a G01 decision input for the maintainer.
+
+## Open questions / evidence gaps
+
+1. muReticulum transport: README router versus wiki leaf-node-only (F4).
+2. dataclasses(frozen) on MicroPython 1.22+ ESP32-S3 (F1).
+3. 1024-event store memory on target (F2, F6).
+4. Product mesh-relay requirement (unknown).
+5. muReticulum maturity/longevity (partial status, ~10 months, AI-assisted).
+6. Licence review before shipping (F7).
+7. Antenna gain (unknown; unchanged by this study).
+8. RF regulatory (task 05; unchanged).
+9. Heltec V4 board-level PSRAM/flash sizes (F6).
+10. T01-T09 applicability to a consolidated arrangement (maintainer decision).
+
+---
+
+Desk-only study: no board was flashed, no RF was transmitted, nothing was
+purchased, and no gate was flipped. Task 04 and G01 are unchanged; this study
+informs the maintainer's architecture-direction decision.
