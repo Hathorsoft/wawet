@@ -38,3 +38,12 @@ queue starvation and ignition-like power interruptions. No range promises.
 constrained endpoint. Updates must preserve recovery, identity privacy and radio
 limits. Regional profiles live in validated device configuration, not event
 encoding; signed settings are not a substitute for a compliance assessment.
+
+## Owned-board verification — 17 December 2026
+
+The maintainer inventory (3x Heltec WiFi LoRa 32 V4.3, recorded in
+[standalone-host-bench.md](standalone-host-bench.md)) was desk-checked against
+frozen RNode release sources in [rnode-v4-verification.md](rnode-v4-verification.md).
+Upstream RNode firmware 1.86 supports the Heltec V4.3 PA/LNA boards, but the
+antenna gain, exact PCB revision and installer mapping remain unresolved.
+No gate or purchase decision changes.
