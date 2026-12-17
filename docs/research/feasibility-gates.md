@@ -248,8 +248,24 @@ is closed; physical equipment/evidence, quotes and qualified reviews remain open
 The [exact-version distribution dossier](distribution-review.md) supplements the
 existing brief and installed inventory with hashed source/wheel evidence,
 licence texts, native/vendored gaps and a written-outcome template. Dossier
-prepared; qualified review pending. No distribution form is approved and no gate
-is closed. LXMF and RNode firmware remain unselected/outside the Python set.
+prepared; qualified review pending. No distribution form is approved and no gate is closed. LXMF and RNode firmware remain unselected/outside
+the Python set.
 
 Documentation/evidence only; no runtime changes, outreach, purchasing, RF tests,
 commit, push or publication occurred in this follow-up.
+
+## Task 02 owned-units decision — 17 December 2026
+
+**DESIGN DECISION (maintainer):** use the three owned Heltec WiFi LoRa 32 V4.3
+boards (recorded in [standalone-host-bench.md](standalone-host-bench.md)) as the
+two regional radio units for task 02, keeping one as a spare. This supersedes
+the section-02 preference for purchasing two identical Heltec LoRa32 v3.0 units
+for selection purposes; the delivered two-unit quotation requirement is removed
+by owned hardware. The unresolved verification items recorded in
+[rnode-v4-verification.md](rnode-v4-verification.md) remain open: the exact PCB
+revision check, supplied-antenna gain documentation (the maintainer's 17 December
+observation estimates 0-2 dBi but verified gain is unknown), and the V4/V4.3
+installer mapping confirmation at the radio stage with a newer frozen
+rns/rnodeconf than the pinned RNS 1.5.5 spike environment. Gate 02 stays
+unresolved until those items and prerequisites 04/05 evidence land. No purchase,
+flashing, RF transmission or outreach was performed or authorised by this note.
