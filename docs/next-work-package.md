@@ -149,3 +149,20 @@ Neither planning completion nor committed preparation closes either task.
 
 Stop here. Further planning commits would duplicate existing preparation or
 pretend an unmet prerequisite had passed. No implementation was performed.
+
+## Arrangements update — 17 December 2026
+
+The maintainer recorded a hardware inventory (3x Heltec WiFi LoRa 32 V4.3,
+2x Guition JC4827W543 touchscreens, 1x XIAO nRF52840 + Wio-SX1262, 1x Pi Pico
+2 W, plus Linux servers for development) in
+[standalone-host-bench.md](research/standalone-host-bench.md). Package 03's
+two-host requirement may now be satisfiable by maintainer Linux servers, subject
+to confirming controlled private-LAN reachability, pinned RNS installs and a
+documented clock method. Package 04 still requires a small Drive-class Linux
+SBC candidate, calibrated instruments and delivered quotes; the Pico 2 W is
+MCU class and is not a substitute. The owned Heltec V4.3 boards were desk-verified
+in [rnode-v4-verification.md](research/rnode-v4-verification.md): upstream RNode
+firmware 1.86 supports them, but antenna gain, exact PCB revision and the
+installer mapping remain unresolved, and using owned units instead of a purchase
+needs a maintainer decision. No package is completed by this note; G01 remains
+HOLD.
