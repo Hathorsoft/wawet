@@ -364,3 +364,33 @@ arrangements; neither is completed by preparation or planning. Task 05 requires
 04, task 02 requires 04/05, task 14 requires 03/09, and task 15 requires 14.
 Remaining scheduled work is blocked by these predecessors or later gates.
 No statuses, dependencies, thresholds or G01 HOLD decision change.
+
+## Task 14/15 design commits and hardware inventory — 11-17 December 2026
+
+Commits `6cb3e8c`, `d77e4e6`, `41b254f` and `07f9807` (11 December 2026) add
+the experimental v2 authenticated event envelope (86-byte keyed HMAC-SHA256
+frame wrapping the frozen v1 event), ADR 0009, the road-event v2
+specification and the threat-model update; `39be0e1` and `b289f29` (11
+December 2026) complete and cross-reference the task 15 privacy and retention
+review. The v1 wire format and vectors are unchanged; the v1 spec carries a
+cross-link to v2 only. A 17 December 2026 audit mapped every task 14 and 15
+acceptance item to the committed evidence with no gaps found; the task
+register rows for 14/15 now cite this evidence. Both tasks remain **Open**
+pending physical-host task 03 evidence, the required future
+data-protection assessment and maintainer acceptance; no task was marked
+complete and no gate changed.
+
+The maintainer hardware inventory (3x Heltec WiFi LoRa 32 V4.3, 2x Guition
+JC4827W543 touchscreens, 1x XIAO nRF52840 + Wio-SX1262, 1x Pi Pico 2 W, plus
+Linux servers for development) is recorded in
+[standalone-host-bench.md](research/standalone-host-bench.md). The owned
+Heltec boards were desk-verified in
+[rnode-v4-verification.md](research/rnode-v4-verification.md): upstream RNode
+firmware 1.86 supports the V4.3 PA/LNA boards and the 863-870 MHz variant
+covers the proposed 868.3 MHz profile centre, but antenna gain, exact PCB
+revision and the installer mapping remain unresolved. Task 03's two-host
+requirement may be satisfiable by maintainer Linux servers subject to
+confirming private-LAN reachability and a documented clock method; task 04
+still requires a small Drive-class Linux SBC candidate and calibrated
+instruments. No purchase, outreach, RF transmission, board flashing, gate
+flip, push, PR or release occurred.
