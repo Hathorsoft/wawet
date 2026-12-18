@@ -7,8 +7,8 @@ flowchart TB
     App[Road reporting / future applications] --> Domain[RoadEvent + validation + relevance]
     Domain --> Boundary[EventTransport]
     Boundary --> Sim[SimulatedTransport]
-    Boundary -. planned .-> Adapter[Reticulum application adapter]
-    Adapter --> RNS[Reticulum networking]
+    Boundary --> Adapter[Reticulum application adapter]
+    Adapter -. backend seam .-> RNS[Reticulum networking]
     RNS --> Radio[RNode / LoRa interface]
     RNS --> IP[LAN / Internet IP interfaces]
     IP --> HaLow[Wi-Fi HaLow infrastructure bearer]
@@ -46,6 +46,14 @@ boundary. `Delivery` supplies receive time, medium and a conservative
 `authenticated=False` default. Authentication metadata never means report
 truth. The vehicle clock is authoritative for expiry; delivery timestamps are
 informational. Adapters must marshal callbacks onto one application thread.
+
+The production adapter (`wawet.rns_adapter`) implements this boundary over an
+injected packet backend: callbacks are marshalled onto one dispatcher thread
+through a bounded inbox, send failures are retained in a bounded retry queue and
+re-sent byte-identically (preserving creation time and expiry), and close is
+bounded and idempotent. Reticulum is not imported by the package; the pinned
+spike wiring plugs into the seam ([ADR 0010](adr/0010-production-transport-adapter.md)),
+and the bearer itself is still planned.
 
 The simulator schedules integer-second deliveries in deterministic order.
 Named links model contact; a link must exist at send and delivery. It uses no
