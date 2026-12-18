@@ -51,3 +51,16 @@ Next gate: create a signed-off regional profile and conformity/test plan before
 radiating experiments; maintain raw evidence with source edition and date. Use
 conducted/attenuated bench setups where appropriate. International variants
 require new reviews, not translation of UK frequency settings.
+
+## Regional profile pointer — 18 December 2026
+
+A draft UK regional radio profile for the integrated Heltec WiFi LoRa 32 V4.3 unit is
+at [uk-radio-profile.md](uk-radio-profile.md). It binds the GB non-specific-SRD
+candidate to IR2030/1/16 (868.3 MHz, 125 kHz, 25 mW e.r.p.), records the EN 300 220-2
+V3.3.1 designation (notice 0130/26, 21 Jan 2026), and documents the antenna-gain
+status: the supplied antenna's 868 MHz gain is unverified (reseller claim ~2.6 dBi
+EU868 exceeds the ≤2 dBi project ceiling; the 2.39 dBi figure is US-band only), so a
+measured gain is required before the profile can be finalised. It is a desk
+deliverable pending the 868 MHz antenna-gain measurement, the qualified-lab assessment
+(deferred) and maintainer sign-off — not a certification claim. It addresses the
+"next gate: create a signed-off regional profile" above, at draft stage.
