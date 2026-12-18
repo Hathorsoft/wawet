@@ -1,6 +1,6 @@
 # Feasibility gates 01–05: desk-first review pack
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 remains HOLD; tasks 02–05 remain open. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is REVISE (maintainer, 18 Dec 2026): no separate Linux SBC, revising toward MCU consolidation; tasks 02–05 remain open pending rescope. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
 
 Prepared 4 October 2026. This supplements the foundation snapshot, not its history.
 **DESIGN DECISION: HOLD** standalone Drive prototype investment. No gate below is
