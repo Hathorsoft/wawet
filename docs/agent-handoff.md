@@ -394,3 +394,38 @@ confirming private-LAN reachability and a documented clock method; task 04
 still requires a small Drive-class Linux SBC candidate and calibrated
 instruments. No purchase, outreach, RF transmission, board flashing, gate
 flip, push, PR or release occurred.
+
+## Heltec MCU consolidation spike — 18 December 2026
+
+With maintainer authorization, conditional on a preserved reset path, the two
+owned Heltec WiFi LoRa 32 V4.3 boards were flashed with MicroPython v1.29.0 and
+the community muReticulum stack. Each board had a full 16 MB factory flash
+backup taken first, preserving the reset path. WiFi credentials were written
+only into each board's device config - not echoed, memorized or recorded on any
+card. The stock muReticulum config ships the LoRa interface enabled at 22 dBm,
+so every uploaded config removes LoRa entirely: UDP-interface only, leaf node,
+no RF. No LoRa RF was transmitted.
+
+On-target spike results are recorded in
+[mcu-consolidation-feasibility.md](research/mcu-consolidation-feasibility.md)
+(commits 5cba3fa and df571c0). Phase 1 (no-RF init) left ~1.85 MB free RAM on
+both boards, ~7.5-9.7 s to ready, with identity persistence confirmed. Phase 1b
+(two-node muReticulum-over-WiFi LXMF on the home LAN) first showed a one-sided
+peers=0 exchange; the root cause was a harness defect - the test never called
+rns.run(), so no RX poll loop was created - not the network, since a
+board-to-board UDP probe confirmed no AP isolation. The symmetric re-run
+confirmed two-way exchange: both boards logged peers=1 sent=1 delivered=1
+failed=0 received=1 with delivery proof and intact content. Phase 2a ported the
+frozen v1 protocol encode/decode to MicroPython and reproduced both frozen
+vectors byte-exactly on target (38-byte frame, PASS 2/2). Phase 2b filled a
+1024-event Vehicle store on target: 315,856 bytes (~308 B/event), inside the T06
+75% budget (~1.54 MB of ~2 MB usable), ~512 KB total with the muReticulum stack.
+
+Board Wawet-7954 (the second unit) dropped into the ESP32-S3 USB-Serial-JTAG
+EPROTO loop during testing (Errno 71 on the DTR/RTS ioctl after a hardware-reset
+attempt); software retries re-trigger it, so it needs a physical unplug/replug.
+Phase 2 was measured on Wawet-7288 - same hardware and firmware, so identical
+results are expected. Results were noted on Trello card 04 (read-back verified).
+No card was marked complete, no gate was flipped, G01 remains HOLD, and commits
+5cba3fa and df571c0 are local awaiting the maintainer push (background-triggered
+turns cannot push).
