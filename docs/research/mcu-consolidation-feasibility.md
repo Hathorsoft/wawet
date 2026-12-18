@@ -245,6 +245,40 @@ file. Boot-time and memory figures are soft-reset; phase 2 (app port plus the
 1024-event store on target) is the next unmeasured step. This addendum also
 closes open question 9 (board PSRAM size: about 2 MB usable, measured).
 
+### Symmetric re-run + phase 2 (18 December 2026)
+
+**Symmetric re-run (phase 1b, two-way).** With the discovery fix (both nodes
+keep announcing for the full window and send to every peer), both boards reached
+identical two-way results: `peers=1 sent=1 delivered=1 failed=0 received=1`
+each. Every board logged PEER_DISCOVERED for the other, MSG_SENT + MSG_DELIVERED
+(delivery proof), and MSG_RECEIVED with intact content. Bidirectional discovery,
+delivery, proof and receipt are CONFIRMED; the earlier one-way `peers=0` was
+definitively the test-sequencing artifact, not a comms limit.
+
+**Phase 2a - protocol port (MEASURED, on target).** protocol.py's encode/decode
+ported to MicroPython (plain-class RoadEvent with __slots__ + module-level
+struct.pack/unpack - this build's struct module has no Struct class) reproduces
+the frozen v1 vectors byte-exactly on the ESP32-S3: both vectors (north-hazard;
+unknown-category-southwest with negative coordinates, category 240 and null
+heading) encode to the exact frozen 38-byte hex and decode back to identical
+fields. PASS 2/2. The application's struct wire surface ports cleanly; the v2
+HMAC-SHA256 envelope maps onto MicroPython hmac/uhashlib (F1).
+
+**Phase 2b - 1024-event store (MEASURED, on target).** Filling the Vehicle
+store (event_id -> (RoadEvent, 38-byte payload, timestamp)) to its 1024 capacity
+cost 315,856 bytes (~308 bytes/event) in 542 ms. Against ~2 MB usable
+(2,059,904 bytes) the 75% T06-class budget is ~1,544,928; the store alone is
+about a fifth of it, and store plus the muReticulum stack (~203 KB) totals
+~512 KB - comfortably inside budget. T06-class: PASS. (Measured with a plain
+dict; the real app's OrderedDict container is slightly larger.)
+
+Board note: phase 2 was measured on Wawet-7288 (port a0). The second board
+(Wawet-7954, a1) dropped into the ESP32-S3 USB-Serial-JTAG EPROTO loop during
+testing (Errno 71 on the DTR/RTS ioctl) and needs a physical unplug/replug -
+software retries re-trigger it. Same hardware/firmware, so identical phase-2
+results are expected. The uasyncio callback bridge and full application
+integration (beyond this minimal port + store measurement) remain next.
+
 ### Spike constraints (18 December 2026)
 
 No LoRa RF was transmitted (phases 1-2 are no-RF by design; every uploaded
