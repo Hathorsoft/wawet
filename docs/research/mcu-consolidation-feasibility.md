@@ -287,6 +287,56 @@ maintainer's flashing approval, with a full pre-flash backup and restore path
 per board. No gate was flipped; task 04 and G01 are unchanged pending maintainer
 acceptance of these results.
 
+### Phase 3 - LoRa bring-up on target (RF-gated; authorised 18 December 2026)
+
+The no-RF constraint above covered phases 1-2. On 18 December 2026 the
+maintainer gave an explicit RF-emission authorisation, so the RF-gated LoRa
+phase was then executed on the two owned Heltec V4.3 boards.
+
+Setup: the official micropython-lib SX1262 driver was installed over WiFi
+(`mip install lora-sx126x lora-sync`, into `/lib/lora/`); the muReticulum
+LoRaInterface was configured from the built-in `HTIT-WB32LAF` preset
+(lora_boards.py: SCK9/MOSI10/MISO11/CS8/BUSY13/DIO14/RST12, RF switch on DIO2,
+TCXO 1800 mV). A LoRa-only config replaced the no-RF UDP config for the test
+(the prior config is kept on-board as `config_udp_bak.py`, a restore path).
+Radio parameters: UK ISM profile centre **868.3 MHz**, SF8, BW125, coding rate
+5, syncword 0x1424, **tx_power capped at 5 dBm** - the stock muReticulum
+template ships 22 dBm and was deliberately overridden (never run a vendor radio
+config as-is) - with listen-before-talk active (measured noise floor -66/-68
+dBm, busy threshold -60/-62 dBm); leaf node; no WiFi/UDP/TCP.
+
+**Radio init (MEASURED, on target).** The SX1262 initialises cleanly on the
+HTIT-WB32LAF preset - no `OpError 0x20` (the preset's TCXO handling works);
+both boards log `LoRa on 868300kHz SF8 BW125 TX5dBm`.
+
+**Two-board LoRa exchange (MEASURED, on target; first over-the-air Wawet LoRa
+traffic).** Wawet-7954 discovered Wawet-7288 from its LoRa announce
+(`PEER_DISCOVERED` / `Valid announce`, repeated), sent one LXMF message that
+Wawet-7288 received with content intact (`MSG_RECEIVED ... 'wawet-lora-test-
+Wawet-7954'`), and Wawet-7954 then received the LXMF delivery proof from 7288
+(`MSG_DELIVERED`) - the link is confirmed bidirectional at the radio level.
+Final counts - Wawet-7954: `peers=1 sent=1 delivered=1 failed=0 received=0`;
+Wawet-7288: `peers=0 sent=0 delivered=0 failed=0 received=1`.
+
+**Discovery asymmetry (noted; not a radio fault).** Wawet-7288 received 7954's
+message but never registered 7954 as a peer - it missed 7954's announces - so it
+sent nothing back. The SX1262 is half-duplex (cannot TX and RX simultaneously)
+and both boards announce on the same ~5 s cadence, so 7288 repeatedly missed
+7954's announces while transmitting its own; the one 7954 transmission 7288 did
+catch (the message) arrived intact and the delivery proof returned the other
+way. 7288 logged the message "unverified opportunistic (unknown source)"
+because it had no announce history for 7954 - a trust nuance, not a delivery
+failure. Unlike the WiFi symmetric re-run, LoRa peer discovery is
+collision-sensitive; a symmetric LoRa result would need announce jitter/stagger.
+
+Scope: this validates basic LoRa TX/RX + LXMF delivery at the capped 5 dBm
+conducted (EIRP roughly 7 dBm against the ~2.4 dBi antenna, though the 868 MHz
+gain figure is still unverified - open question 7; the documented 2.39 dBi also
+exceeds the proposed UK profile's 2 dBi antenna cap, relevant to task 05). It
+is NOT a full LoRa performance measurement (range, airtime budget, duty-cycle
+compliance), and the planned RNode-reference interop check was not performed (no
+RNode reference available). No gate was flipped; task 04/05 and G01 are unchanged.
+
 ## Open questions / evidence gaps
 
 1. muReticulum transport: README router versus wiki leaf-node-only (F4).
