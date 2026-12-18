@@ -337,6 +337,28 @@ is NOT a full LoRa performance measurement (range, airtime budget, duty-cycle
 compliance), and the planned RNode-reference interop check was not performed (no
 RNode reference available). No gate was flipped; task 04/05 and G01 are unchanged.
 
+### Phase 3 (continued) - symmetric re-run with announce jitter (18 December 2026)
+
+The first-run asymmetry (Wawet-7288 `peers=0`) was structural, not random: both
+nodes announced on the same fixed ~5 s cadence and the SX1262 is half-duplex
+(cannot TX and RX at once), so 7288 systematically missed 7954's announces while
+transmitting its own. The harness was changed to a jittered announce schedule -
+a random 0-3 s initial offset plus random 4-8 s gaps (from `os.urandom`) - so
+the two boards no longer announce in-phase.
+
+**Result (MEASURED, on target): fully symmetric two-way LoRa exchange.** Both
+boards finished with `peers=1 sent=1 delivered=1 failed=0 received=1`
+(Wawet-7288 `announces=9`, Wawet-7954 `announces=8`). Each node discovered the
+other from its LoRa announce (`PEER_DISCOVERED`), sent one LXMF message the peer
+received with content intact (`wawet-lora-test-Wawet-7954` at 7288;
+`wawet-lora-test-Wawet-7288` at 7954), and received the peer's delivery proof
+(`MSG_DELIVERED`). Because discovery now precedes message receipt, the messages
+log as source-known opportunistic traffic - the first run's "unverified
+(unknown source)" nuance is gone. This is the LoRa analogue of the WiFi
+symmetric re-run: LoRa TX/RX + LXMF delivery are reliable between the two boards
+once announce collisions are desynchronised. Same radio envelope as above
+(868.3 MHz, SF8, BW125, 5 dBm capped, LBT active).
+
 ## Open questions / evidence gaps
 
 1. muReticulum transport: README router versus wiki leaf-node-only (F4).
