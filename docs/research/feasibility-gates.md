@@ -1,6 +1,6 @@
 # Feasibility gates 01–05: desk-first review pack
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is REVISE (maintainer, 18 Dec 2026): no separate Linux SBC, revising toward MCU consolidation; tasks 02–05 remain open pending rescope. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is REVISE (maintainer, 18 Dec 2026): no separate Linux SBC, revising toward MCU consolidation; rescope applied 18 Dec 2026 - tasks 02 and 04 closed, tasks 03/05/08 rescoped; gates 02 and 04 resolved, gates 03 and 05 open. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
 
 Prepared 4 October 2026. This supplements the foundation snapshot, not its history.
 **DESIGN DECISION: HOLD** standalone Drive prototype investment. No gate below is
@@ -12,10 +12,10 @@ publication was performed. Qualified reviewers and physical equipment are absent
 | Gate | Status | Evidence now | Required next action |
 | --- | --- | --- | --- |
 | 01 distribution | Complete for bounded reviewed scope; bundle approval withheld | [Adopted decision](distribution-decision.md), exact-version registers and Q01–Q07 | Re-review actual redistributed components, builds and changed uses before approval |
-| 02 radio units | Unresolved | Revision/SKU screen below | Match firmware target and antenna; obtain delivered two-unit quote |
-| 03 authenticated/contact delivery | Unresolved | [Signed SINGLE experiment](../../tools/rns_authenticated_spike.py), [raw local run](results/authenticated-loopback.json) | Two physical-host reproduction and measured contact windows |
-| 04 standalone host | Unresolved; bench preparation complete | [Candidate comparison and runbook](standalone-host-bench.md) | Borrow/access candidate and calibrated instruments; actual runtime, memory, power, recovery and cost evidence |
-| 05 UK profile/conformity | Unresolved | Primary-source and lab brief below | Current complete row/standard assessment and qualified review |
+| 02 radio units | Resolved - Heltec V4.3 confirmed as production radio unit (card 02 closed, 18 Dec 2026) | Owned Heltec WiFi LoRa 32 V4.3 boards; [MCU-consolidation spike](mcu-consolidation-feasibility.md) | None for radio-unit selection; 868 MHz antenna-gain verification moved to gate 05 |
+| 03 authenticated/contact delivery | Unresolved | [Signed SINGLE experiment](../../tools/rns_authenticated_spike.py), [raw local run](results/authenticated-loopback.json) | Three-node Heltec LoRa + muReticulum campaign reproduction and measured contact windows (rescoped from two physical Linux hosts, 18 Dec 2026) |
+| 04 standalone host | Resolved on pivot (18 Dec 2026) - standalone Linux host dropped by REVISE; MCU integration demonstrated by spike | [Candidate comparison and runbook](standalone-host-bench.md); [MCU-consolidation spike](mcu-consolidation-feasibility.md) | USB power (T07/T08) deferred, tracked separately; no standalone-host bench required |
+| 05 UK profile/conformity | Unresolved | Primary-source and lab brief below | Integrated Heltec V4 unit profile; 868 MHz antenna-gain verification (moved from gate 02); qualified review (distribution posture pending) |
 
 No gate is marked failed merely because evidence is unavailable. HOLD means the
 prototype decision cannot yet be supported; it does not establish infeasibility.
@@ -269,3 +269,7 @@ installer mapping confirmation at the radio stage with a newer frozen
 rns/rnodeconf than the pinned RNS 1.5.5 spike environment. Gate 02 stays
 unresolved until those items and prerequisites 04/05 evidence land. No purchase,
 flashing, RF transmission or outreach was performed or authorised by this note.
+
+## MCU-consolidation rescope - 18 December 2026
+
+**DESIGN DECISION (maintainer):** apply the G01 = REVISE rescope across the feasibility record. The separate Linux SBC is definitively dropped; the product is an MCU-consolidated Heltec WiFi LoRa 32 V4.3 unit (ESP32-S3 running the Wawet app + LoRa), with muReticulum as the proof-of-concept transport and a candidate for the long-term stack. Task-level changes: task 02 closed - the Heltec V4.3 is confirmed as the production radio unit with no procurement (the two owned boards plus one spare are the units; the delivered two-unit quote requirement is removed; the RNode-firmware/rnodeconf installer mapping is moot because the boards run MicroPython + muReticulum, not RNode firmware); task 04 closed earlier - MCU integration was demonstrated by the spike; task 03 rescoped from two isolated Linux hosts over TCP/RNS to a three-node Heltec LoRa mesh; task 05 rescoped to the integrated Heltec V4 unit and absorbs the 868 MHz antenna-gain verification moved from task 02; task 08 rescoped to measure LoRa airtime/duty-cycle on the integrated unit. Gate-level changes: gate 02 resolved (radio unit selected); gate 04 resolved on pivot (standalone host dropped, MCU integration demonstrated; USB power T07/T08 deferred and tracked separately); gates 03 and 05 remain open with rescoped criteria. Open question recorded on card 05: whether a qualified-lab assessment is required depends on the intended distribution posture (hobbyist/open-source versus commercial product). No purchase, RF transmission or outreach was performed; no gate beyond 02/04 was flipped.

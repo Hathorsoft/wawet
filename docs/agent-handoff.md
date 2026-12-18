@@ -1,6 +1,6 @@
 # Agent handoff
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is REVISE (maintainer, 18 Dec 2026): no separate Linux SBC, revising toward MCU consolidation; tasks 02–05 remain open pending rescope. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is REVISE (maintainer, 18 Dec 2026): no separate Linux SBC, revising toward MCU consolidation; rescope applied 18 Dec 2026 - tasks 02 and 04 closed, tasks 03/05/08 rescoped; gates 02 and 04 resolved, gates 03 and 05 open. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
 
 Snapshot: **4 October 2026**, after initial foundation implementation and local
 validation. This file is sufficient to understand the work without the founding
