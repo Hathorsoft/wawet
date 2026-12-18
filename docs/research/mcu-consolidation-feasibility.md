@@ -191,6 +191,68 @@ no-RF (TCP/UDP interfaces only); LoRa bring-up only under the repo's RF rules
 - Then: verdict against thresholds; if promising, an ADR + threshold review and
   a G01 decision input for the maintainer.
 
+## On-target spike results (18 December 2026)
+
+Addendum to the desk study above, which was desk-only; this section records the
+maintainer-approved on-target follow-up. The maintainer authorised flashing the
+two owned Heltec V4.3 boards on the condition that a reset path exists. Reset
+path met: a full 16 MB pre-flash backup was taken and sha256-verified for each
+board before any write (restore: `esptool write-flash 0 <backup>`).
+MicroPython v1.29.0 (ESP32_GENERIC_S3) plus the full muReticulum stack
+(urns/, native ed25519 `.mpy`, lib/, peripherals/) were uploaded to both boards.
+No LoRa interface is enabled in any uploaded config (RF-safe); LoRa stays
+removed until a governance-approved phase.
+
+### Phase 1 - no-RF stack init (MEASURED, on target, both boards)
+
+- muReticulum v0.1.0 initialises on the ESP32-S3: about 203 KB consumed by
+  stack init; about 1.85 MB `gc.mem_free()` remains after init plus LXMF
+  identity (started about 2.06 MB).
+- Reset-to-stack-ready about 7.5-9.7 s (soft reset), both boards - inside the
+  T04-class 10 s startup threshold, but MEASURED on soft reset only; cold
+  power-on is unmeasured.
+- The LXMF identity persists to flash across reboots and re-runs (stable
+  identity hash), so a board reboots to the same destination.
+- Board memory (resolves the PSRAM-size half of F6): a memory probe shows about
+  2 MB usable RAM (ESP32-S3R2 PSRAM auto-detected; a 1.5 MB bytearray allocates,
+  2 MB fails). The 1024-event store sizing (phase 2) is still unmeasured.
+
+### Phase 1b - two-node muReticulum-over-WiFi on the LAN (MEASURED, on target)
+
+Both boards joined the maintainer's home WiFi (leases 10.0.0.231 and
+10.0.0.232), WiFi power-save forced off, TX capped at 13 dBm, NTP-synced, with
+the UDPInterface up on 0.0.0.0:4242. Board 2 discovered board 1 from its LAN
+UDP announce (`PEER_DISCOVERED`), sent one LXMF message; board 1 received it
+with content intact; board 2 received the LXMF delivery proof. Final counts -
+board 2: `peers=1 sent=1 delivered=1 failed=0 received=0`; board 1: `peers=0
+received=1`. Two ESP32-S3 boards running muReticulum and exchanging LXMF over
+LAN WiFi: CONFIRMED (discovery, send, delivery-proof, receipt).
+
+Supporting evidence: the LAN was verified clean - board-to-board unicast AND
+broadcast UDP both deliver on :4242 (no AP/client isolation), and native ed25519
+is loaded (`ed25519_iram`), so signature verify takes the fast path. An earlier
+`peers=0` run was a test defect, not a comms fault: the harness never called
+`Reticulum.run()`, so the interface `poll_loop()` RX tasks were never created
+(the node transmitted announces but never read incoming packets); fixed by
+running `rns.run()` on the event loop.
+
+Caveats: board 1 logged `peers=0` only because board 2 left the discovery loop
+the instant it saw board 1 - before board 2 announced itself - so board 1
+received board 2's message but not its announce (source logged "unverified").
+That is a test-sequencing artifact, not a capability limit; a symmetric two-way
+re-run (both nodes announce before checking) is available for the evidence
+file. Boot-time and memory figures are soft-reset; phase 2 (app port plus the
+1024-event store on target) is the next unmeasured step. This addendum also
+closes open question 9 (board PSRAM size: about 2 MB usable, measured).
+
+### Spike constraints (18 December 2026)
+
+No LoRa RF was transmitted (phases 1-2 are no-RF by design; every uploaded
+config has the LoRa interface removed). Both boards were flashed only under the
+maintainer's flashing approval, with a full pre-flash backup and restore path
+per board. No gate was flipped; task 04 and G01 are unchanged pending maintainer
+acceptance of these results.
+
 ## Open questions / evidence gaps
 
 1. muReticulum transport: README router versus wiki leaf-node-only (F4).
