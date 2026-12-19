@@ -17,3 +17,4 @@ to the documented scope, not proof of a future product. Use [the template](templ
 | [0009 pinned local signature envelope](0009-authenticated-envelope.md) | Experimental |
 | [0010 production transport adapter](0010-production-transport-adapter.md) | Accepted; superseded as MVP bearer by 0011 |
 | [0011 dull custom LoRa transport](0011-custom-lora-transport.md) | Accepted; board bearer bench-validated |
+| [0012 onboard GNSS time and location](0012-gnss-time-location.md) | Accepted direction; module selection open |
