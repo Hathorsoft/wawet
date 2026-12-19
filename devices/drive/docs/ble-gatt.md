@@ -52,3 +52,40 @@ Negative tests required for implementation: MTU 23, long frames, interleaved IDs
 replay, pairing downgrade, partial transfer/disconnect, expired phone fix,
 permission denial, update power loss and ownership reset. Phone background
 limitations and reliable stationary-state detection remain open.
+
+## Feasibility on the bench boards (assessed 19 December 2026)
+
+**FACT (MicroPython bluetooth docs; Hubble/WaveShare ESP32 guides):** the
+ESP32-S3 on these Heltec V4 boards supports BLE, and the board's MicroPython
+v1.29 is well above the v1.22 line where `aioble` support is cleanest. The
+recommended path is `aioble` (high-level, asyncio-based) running the Drive as a
+**GATT peripheral** while the phone is the central; MicroPython's lower-level
+`bluetooth` module exists but `aioble` is the documented recommendation. The
+ESP32-S2 is WiFi-only (no BLE) - not our part.
+
+**DESIGN CONSTRAINT (MicroPython bluetooth docs):** on ESP32, BLE "will not
+operate correctly and will probably lock up the board" if the system clock is
+below 80 MHz; keep the clock at or above 80 MHz when enabling BLE.
+
+**DEPENDENCY NOTE:** `aioble` (and its asyncio deps) installs on the board via
+`mip` - a device-side MicroPython library, the same category as the board's
+existing `lib/lora/` driver, not a host package, so the repo's
+`dependencies = []` invariant is unaffected. Its flash/RAM footprint on the
+board should still be measured before committing to it.
+
+**PAIRING IS THE HARD PART, AND IS DEFERRED FOR MVP:** MicroPython notes
+pairing/bonding is "supported on some ports"; ESP32 support is less certain,
+consistent with the open pairing questions above. The recorded MVP decision
+(card 16, 19 December 2026) uses pre-provisioned bench keys, so command
+authentication rides the existing signed-envelope mechanism (`wawet_sec`) rather
+than BLE-native pairing. BLE pairing/bonding and the authenticated out-of-band
+ownership flow remain future D07 work, off the MVP critical path.
+
+**VERDICT:** the BLE control channel (advertise + GATT server + framed
+command/result/events) is feasible on these boards with `aioble`; the
+ownership/pairing mechanism is the open design problem, deliberately deferred
+for the MVP. Next concrete step: stub the GATT service on a board and prove a
+phone connects and exchanges a framed command (card 16 items 2-4). Note that
+bench proof requires the board to advertise over 2.4 GHz BLE - the prior RF
+go-ahead covered the 868 MHz LoRa trial, so confirm BLE advertising is in scope
+for the bench before emitting.
