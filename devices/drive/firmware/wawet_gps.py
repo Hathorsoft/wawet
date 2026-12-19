@@ -257,10 +257,12 @@ class NmeaParser:
         self._metric("seen")
         if len(self.recent) >= MAX_RECENT:
             del self.recent[0]
-        self.recent.append(raw.decode("ascii", "replace"))
         try:
+            self.recent.append(raw.decode("ascii", "replace"))
             text = raw.decode("ascii")
-        except UnicodeDecodeError:
+        except Exception:
+            # MicroPython has no UnicodeDecodeError; bytes.decode only fails
+            # on invalid input, so a broad catch is precisely scoped here.
             self._metric("malformed")
             return
         text = text.strip()
