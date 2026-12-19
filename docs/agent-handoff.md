@@ -100,10 +100,13 @@ bit-exact with the CPython reference on three Heltec boards (A04 groundwork; the
 device build lacks `hmac`, so HMAC-SHA256 is done per RFC 2104). The custom LoRa
 MVP bearer now also exists on-device: `wawet_lora.py` drives the SX1262 directly
 with no muReticulum/RNS and was bench-validated 6/6 authenticated frames across
-three Heltecs (ADR 0011, 19 December 2026). Complete drive firmware beyond the
-bearer (GNSS, UI, power, BLE pairing), mobile frontend, custom CAD/PCB/enclosure,
-signed update path, manufacturing qualification or certification still do not
-exist.
+three Heltecs (ADR 0011, 19 December 2026). A Drive app core scaffold
+(`wawet_app.py`) now ties that bearer into a board-side event loop (v2
+verification, the host-style ingest guards and D03 location withholding) and
+passed 12/12 on-device (local commits, pending push). Complete drive firmware
+beyond that scaffold (GNSS, UI, power, BLE pairing), mobile frontend, custom
+CAD/PCB/enclosure, signed update path, manufacturing qualification or
+certification still do not exist.
 No real radio or vehicle experiment was performed. Read [adversarial review](architecture/adversarial-review.md),
 [threat model](security/threat-model.md), [privacy](security/privacy.md),
 [UK regulation](research/uk-regulatory.md) and
@@ -465,3 +468,26 @@ reuses the authenticated v1/v2 envelope without adding a second crypto path.
 A04 remains open: GNSS, tactile UI, power management and BLE pairing are still
 ahead, plus field discovery/latency/airtime measurement (A05/G02). No gate was
 flipped and no card was marked complete by this transport work alone.
+
+## Drive app core scaffold — 19 December 2026
+
+The A04 Drive app core is scaffolded on top of the validated bearer:
+`devices/drive/firmware/wawet_app.py` runs a board-side poll loop that verifies
+each received frame against the pinned-key registry over the v2 envelope
+(rejecting unverified frames outright), applies the ingest guards modelled on
+the host `Vehicle` pipeline (rate limit, expiry, future, duplicate/id-conflict,
+capacity), and reports by signing a v1 `RoadEvent` from the location seam +
+clock. The location source (GNSS vs phone, card 06) is an agnostic
+`LocationProvider` seam; the `NoLocation` default withholds reports when there
+is no fresh fix (D03).
+
+- Host: `tests/test_wawet_app_host.py` (16 tests); on-device: `test_app_core.py`
+  passes 12/12 on Wawet-7288 (`DEVICE_TEST_EXIT 0`); a receive-only integration
+  smoke wired `DriveApp` to the real SX1262 bearer (`INTEGRATION_SMOKE_OK`, no
+  crash). Full gate green at 152 tests.
+- Commits `7ece972` (scaffold), `0af1faa` (on-device test) and `e70bc91` (docs)
+  are local, pending push; the firmware README and validation.md are updated.
+
+A04 remains open: the scaffold is partial, with GNSS/time, tactile UI, power and
+BLE integration still ahead, and host-to-board wire interop untested. No gate
+was flipped and no card was marked complete by this work alone.

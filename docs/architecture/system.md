@@ -66,7 +66,11 @@ board's `lora-sx126x` driver (no muReticulum/RNS), with listen-before-talk
 gating and a 5 dBm bench power cap. Bench-validated 19 December 2026: 6/6
 authenticated frames delivered and verified across three Heltec boards, zero CRC
 or verify failures. Reticulum remains an optional research path; the adapter is
-retained for the pinned spike and any optional integration.
+retained for the pinned spike and any optional integration. On the device, the
+Drive app core (`devices/drive/firmware/wawet_app.py`) sits on this bearer: a
+board-side poll loop that verifies each frame over the v2 envelope, applies the
+ingest guards and withholds reports without a fresh location fix (D03),
+scaffolded and on-device-validated 19 December 2026.
 
 The simulator schedules integer-second deliveries in deterministic order.
 Named links model contact; a link must exist at send and delivery. It uses no
