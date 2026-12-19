@@ -16,4 +16,4 @@ to the documented scope, not proof of a future product. Use [the template](templ
 | [0008 name](0008-working-name.md) | Accepted working name; clearance unresolved |
 | [0009 pinned local signature envelope](0009-authenticated-envelope.md) | Experimental |
 | [0010 production transport adapter](0010-production-transport-adapter.md) | Accepted; RNS bearer wiring pending A04 |
-| [0011 dull custom LoRa transport](0011-custom-lora-transport.md) | Accepted; board bearer pending A04 |
+| [0011 dull custom LoRa transport](0011-custom-lora-transport.md) | Accepted; board bearer bench-validated |
