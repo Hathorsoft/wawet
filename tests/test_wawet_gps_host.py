@@ -279,5 +279,95 @@ class SeamCompatibilityTests(unittest.TestCase):
         self.assertIn("FIX", parser.fix.describe())
 
 
+class ReviewRegressionTests(unittest.TestCase):
+    """Regression tests for adversarial review round 1 (fail-closed verdict).
+
+    Each test pins a defect the reviewer found and the fix closed, so a
+    regression cannot slip back in silently.
+    """
+
+    def setUp(self):
+        self.gps = _load()
+
+    def test_inf_nan_coordinates_rejected_not_crash(self):
+        # Checksum-valid sentences carrying "-inf"/"nan" coordinate fields must
+        # be rejected (None) and must not raise OverflowError/ValueError from
+        # int(inf) (review logic error 2).
+        for bad in ("-inf", "nan", "inf"):
+            parser = self.gps.NmeaParser()
+            body = f"GPRMC,120000,A,{bad},N,00000.0000,E,0,0,191226,,N,"
+            parser.feed(sentence(body).encode())
+            self.assertIsNone(parser.fix.latitude_e5, bad)
+            self.assertFalse(parser.fix.fresh, bad)
+
+    def test_latitude_range_hole_closed(self):
+        # 90 deg 30 min passed the old `degrees > 90` check (90 is not > 90)
+        # and yielded 9050000; the decimal bound now rejects it (logic error 3).
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence("GPRMC,120000,A,9030.0000,N,00000.0000,E,0,0,191226,,N,").encode())
+        self.assertIsNone(parser.fix.latitude_e5)
+        self.assertFalse(parser.fix.fresh)
+
+    def test_longitude_range_hole_closed(self):
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence("GPRMC,120000,A,5130.0000,N,18030.0000,E,0,0,191226,,N,").encode())
+        self.assertIsNone(parser.fix.longitude_e5)
+        self.assertFalse(parser.fix.fresh)
+
+    def test_exactly_sixty_minutes_rejected(self):
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence("GPRMC,120000,A,8960.0000,N,00000.0000,E,0,0,191226,,N,").encode())
+        self.assertIsNone(parser.fix.latitude_e5)
+
+    def test_coordinate_without_decimal_point_rejected(self):
+        # NMEA coordinates always carry a decimal point; a bare "5130" is
+        # malformed and must not be read as 51 deg 30 min.
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence("GPRMC,120000,A,5130,N,00000.0000,E,0,0,191226,,N,").encode())
+        self.assertIsNone(parser.fix.latitude_e5)
+
+    def test_gga_no_fix_contradiction_blocks_fresh(self):
+        # A GGA declaring no-fix (quality 0) contradicts RMC 'A'; the gate must
+        # not report fresh over a receiver-declared no-fix (design concern 1c).
+        parser = self.gps.NmeaParser()
+        parser.feed(
+            sentence("GPGGA,123519,5130.0000,N,00000.0000,E,0,00,0.9,545.4,M,46.9,M,,").encode()
+        )
+        parser.feed(sentence(RMC_FIX).encode())
+        self.assertFalse(parser.fix.fresh)
+
+    def test_malformed_time_clears_stale_time(self):
+        # A valid fix followed by a corrupted time field must not keep the old
+        # time as fresh (D03 fail-closed).
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence(RMC_FIX).encode())
+        self.assertTrue(parser.fix.fresh)
+        parser.feed(sentence("GPRMC,12AB59,A,5130.0000,N,00000.0000,E,0,0,191226,,N,").encode())
+        self.assertFalse(parser.fix.fresh)
+        self.assertIsNone(parser.fix.utc_time)
+
+    def test_malformed_date_clears_stale_date(self):
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence(RMC_FIX).encode())
+        self.assertIsNotNone(parser.fix.utc_date)
+        parser.feed(sentence("GPRMC,123519,A,5130.0000,N,00000.0000,E,0,0,310226,,N,").encode())
+        self.assertIsNone(parser.fix.utc_date)
+        self.assertIsNone(parser.fix.epoch_seconds)
+
+    def test_rmc_active_with_empty_coords_not_fresh(self):
+        parser = self.gps.NmeaParser()
+        parser.feed(sentence("GPRMC,123519,A,,,,,0.00,0.00,191226,,N,").encode())
+        self.assertFalse(parser.fix.fresh)
+        self.assertIsNone(parser.fix.latitude_e5)
+
+    def test_valid_ymd_leap_aware(self):
+        self.assertTrue(self.gps._valid_ymd(2024, 2, 29))  # leap year
+        self.assertFalse(self.gps._valid_ymd(2026, 2, 29))  # non-leap
+        self.assertTrue(self.gps._valid_ymd(2000, 2, 29))  # div-400 leap
+        self.assertFalse(self.gps._valid_ymd(2026, 2, 30))
+        self.assertFalse(self.gps._valid_ymd(2026, 4, 31))
+        self.assertFalse(self.gps._valid_ymd(2026, 13, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

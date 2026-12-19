@@ -19,11 +19,20 @@ Scope and limits:
   sentence types are counted and skipped. Checksums are verified; corrupt
   sentences are dropped, never parsed.
 * ``GpsFix.fresh`` is the D03 gate in NMEA terms: an active fix needs RMC
-  status 'A', coordinates and a time (GGA quality/sats/hdop are bench
-  evidence, not gate inputs). Without it a report must be withheld - the
-  parser never invents a position or time.
+  status 'A', coordinates and a time, and must not be contradicted by a GGA
+  the receiver already declared no-fix (quality 0). A malformed time or date
+  field clears it rather than keeping a stale value. Without ``fresh`` a
+  report must be withheld - the parser never invents a position or time.
+* Every ``GpsFix`` field is meaningful only when ``fresh`` is True; a
+  consumer must check ``fresh`` before trusting ``utc_time``/``epoch_seconds``
+  etc. ``fresh`` reflects the latest sentence, not wall-clock recency: NMEA
+  carries no sequence numbers, so a stream stop or replay is indistinguishable
+  in-band, and a location-provider adapter must age fixes itself (compare
+  ``epoch_seconds`` against its own clock). ``fresh`` can be True with
+  ``epoch_seconds`` None (RMC 'A' without a parseable date).
 * Two-digit years map to 2000-2099 (documented assumption: GNSS receivers in
-  service post-2000 only emit 20xx dates).
+  service post-2000 only emit 20xx dates). Day-of-month is validated
+  (leap-aware), so e.g. Feb 31 is rejected, not rolled over.
 * ``GpsFix`` duck-types ``wawet_app.Fix`` (``latitude_e5``/``longitude_e5``/
   ``heading_cdeg``/``fresh``), so a future location-provider adapter can hand
   fixes straight to the app core. Integration is deliberately NOT wired yet:
@@ -31,6 +40,9 @@ Scope and limits:
   time-validity, poor-sky behaviour - the card 06 evidence).
 * Bounded by construction: line buffer capped (``max_line``), recent-sentence
   debug list capped, low-cardinality integer stats. Never raises on garbage.
+  bytes.decode/str.encode rely on MicroPython's CPython-compat layer; the
+  target build (v1.29.0 / ESP32-S3) is proven to have it (on-device 20/20),
+  but a build without it would mark every sentence malformed.
 """
 
 MAX_LINE_DEFAULT = 128  # NMEA-0183 caps a sentence at 82 chars; 128 is headroom
@@ -68,6 +80,7 @@ class GpsFix:
         "utc_time",
         "utc_date",
         "epoch_seconds",
+        "_gga_seen",
         "_status",
     )
 
@@ -81,21 +94,24 @@ class GpsFix:
         self.utc_time = None
         self.utc_date = None
         self.epoch_seconds = None
+        self._gga_seen = False
         self._status = None
 
     @property
     def fresh(self):
-        """D03 gate: RMC active status, coordinates and a time.
+        """D03 gate: RMC active status, coordinates, a time, and no GGA no-fix.
 
-        GGA quality/satellites/hdop are bench evidence, not gate inputs: RMC
-        'A' is the receiver's own fix-valid declaration, and an RMC-only
-        receiver would otherwise never report.
+        RMC 'A' is the receiver's fix-valid declaration, so an RMC-only stream
+        (no GGA ever seen) can be fresh on status alone. But once a GGA has
+        been seen, a receiver-declared no-fix (quality 0) contradicts any 'A'
+        and fails the gate. Satellites/hdop stay bench evidence, not inputs.
         """
         return (
             self._status == "A"
             and self.latitude_e5 is not None
             and self.longitude_e5 is not None
             and self.utc_time is not None
+            and (not self._gga_seen or self.quality >= 1)
         )
 
     def describe(self):
@@ -141,22 +157,28 @@ def _to_float(value):
 def _to_e5(value, hemi, max_deg):
     """NMEA ddmm.mmmm (+ hemisphere) -> degrees * 1e5 as int, or None.
 
-    Out-of-range or malformed coordinates yield None (no fix), never a guess.
-    Rounding is nearest; ties may differ by 1 unit between CPython and
-    MicroPython (irrelevant at 1e-5 degrees, and bench vectors avoid ties).
+    Out-of-range, non-finite or malformed coordinates yield None (no fix),
+    never a guess. A decimal point is required (NMEA always carries one), and
+    the final decimal is bounded by max_deg so 90 deg 30 min cannot slip
+    through as a valid latitude. Rounding is nearest; ties may differ by 1
+    unit between CPython and MicroPython (irrelevant at 1e-5 degrees).
     """
-    if not value or len(value) < 4:
+    if not value or len(value) < 4 or "." not in value:
         return None
     if hemi not in ("N", "S", "E", "W", "n", "s", "e", "w"):
         return None
     raw = _to_float(value)
     if raw is None:
         return None
+    if raw != raw or raw == float("inf") or raw == float("-inf"):
+        return None  # nan/inf: never a position; int() would raise
     degrees = int(raw / 100)
     minutes = raw - degrees * 100
     if degrees > max_deg or minutes >= 60 or minutes < 0:
         return None
     decimal = degrees + minutes / 60.0
+    if decimal > max_deg:
+        return None  # e.g. 90 deg 30 min is impossible
     if hemi in ("S", "s", "W", "w"):
         decimal = -decimal
     return int(round(decimal * 100000.0))
@@ -178,6 +200,23 @@ def _parse_hhmmss(value):
     return (hh, mm, ss)
 
 
+_DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _valid_ymd(year, month, day):
+    """True if (year, month, day) is a real calendar date in 2000-2099.
+
+    Leap-aware day-per-month check so e.g. Feb 31 is rejected rather than
+    silently rolling over to March.
+    """
+    if not (2000 <= year <= 2099 and 1 <= month <= 12 and 1 <= day <= 31):
+        return False
+    max_day = _DAYS_IN_MONTH[month - 1]
+    if month == 2 and year % 4 == 0 and (year % 100 != 0 or year % 400 == 0):
+        max_day = 29
+    return day <= max_day
+
+
 def _parse_ddmmyy(value):
     """'ddmmyy' -> (year, month, day) with yy mapped to 2000-2099, or None."""
     if not value or len(value) != 6:
@@ -188,9 +227,9 @@ def _parse_ddmmyy(value):
     day = int(value[0:2])
     month = int(value[2:4])
     year = 2000 + int(value[4:6])
-    if month < 1 or month > 12 or day < 1 or day > 31:
-        return None
-    return (year, month, day)
+    if _valid_ymd(year, month, day):
+        return (year, month, day)
+    return None
 
 
 class NmeaParser:
@@ -223,6 +262,7 @@ class NmeaParser:
         self._time = None  # 'hhmmss[.sss]'
         self._date = None  # (year, month, day)
         self._status = None  # RMC 'A'/'V'
+        self._gga_seen = False  # a GGA parsed; quality then gates freshness
         self._lat = None
         self._lon = None
         self._quality = 0
@@ -332,6 +372,7 @@ class NmeaParser:
             )
         else:
             self.fix.epoch_seconds = None
+        self.fix._gga_seen = self._gga_seen
         self.fix._status = self._status
 
     def _time_hhmmss_seconds(self):
@@ -341,12 +382,15 @@ class NmeaParser:
         return parts[0] * 3600 + parts[1] * 60 + parts[2]
 
     def _set_time(self, value):
-        """Store an HHMMSS time only if it parses; count bad ones."""
-        if not value:
-            return
+        """Store a valid HHMMSS time; malformed/empty clears it (D03 fail-closed).
+
+        A corrupted time field must never leave a stale time behind that a
+        consumer could read as current.
+        """
         if _parse_hhmmss(value) is not None:
             self._time = value
         else:
+            self._time = None
             self._metric("parse_error")
 
     def _gga(self, fields):
@@ -354,6 +398,7 @@ class NmeaParser:
         if len(fields) < 6:
             self._metric("parse_error")
             return
+        self._gga_seen = True
         self._set_time(fields[0])
         self._lat = _to_e5(fields[1], fields[2] if len(fields) > 2 else "", 90)
         self._lon = _to_e5(fields[3], fields[4] if len(fields) > 4 else "", 180)
@@ -386,6 +431,7 @@ class NmeaParser:
             if parsed is not None:
                 self._date = parsed
             else:
+                self._date = None  # malformed: fail closed, never keep a stale date
                 self._metric("parse_error")
         self._rebuild()
 
@@ -400,11 +446,9 @@ class NmeaParser:
         year = _to_int(fields[3])
         if (
             year is not None
-            and 2000 <= year <= 2099
             and month is not None
-            and 1 <= month <= 12
             and day is not None
-            and 1 <= day <= 31
+            and _valid_ymd(year, month, day)
         ):
             self._date = (year, month, day)
         else:

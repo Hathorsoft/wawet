@@ -8,8 +8,8 @@ module fitted, _sentence() never ran on hardware, so this harness closes that
 gap. Run it again with the L76K fitted for live evidence.
 
 Usage:
-    mpmote connect /dev/ttyACM<n> fs cp wawet_gps.py test_gps_parse.py :
-    mpmote connect /dev/ttyACM<n> exec "import test_gps_parse"
+    mpremote connect /dev/ttyACM<n> fs cp wawet_gps.py test_gps_parse.py :
+    mpremote connect /dev/ttyACM<n> exec "import test_gps_parse"
 """
 
 from wawet_gps import NmeaParser
@@ -74,8 +74,19 @@ def main():
 
     p3 = NmeaParser()
     p3.feed(b"$GPGGA,123519,\xff\xfe,N,0,E,1,1,1,1,M,1,M,,*00\r\n")
-    check("high_byte_no_raise", True)
+    check("high_byte_survived_no_fix", p3.fix.latitude_e5 is None and not p3.fix.fresh)
     check("stats_counters", p.stats["seen"] == 3 and p.stats["rmc"] == 2)
+
+    p4 = NmeaParser()
+    p4.feed(sentence("GPRMC,120000,A,-inf,N,00000.0000,E,0,0,191226,,N,").encode())
+    check("inf_lat_rejected", p4.fix.latitude_e5 is None)
+    p5 = NmeaParser()
+    p5.feed(sentence("GPRMC,120000,A,9030.0000,N,00000.0000,E,0,0,191226,,N,").encode())
+    check("range_hole_rejected", p5.fix.latitude_e5 is None)
+    p6 = NmeaParser()
+    p6.feed(sentence("GPGGA,123519,5130.0000,N,00000.0000,E,0,00,0.9,545.4,M,46.9,M,,").encode())
+    p6.feed(sentence(RMC).encode())
+    check("gga_q0_contradiction_not_fresh", not p6.fix.fresh)
 
     failed = 0
     for _name, ok in _results:
