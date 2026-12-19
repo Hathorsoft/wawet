@@ -1,6 +1,6 @@
 # Proposed BLE GATT design
 
-Status: Proposed, no firmware or mobile implementation. This is an application
+Status: Proposed; GATT mechanics bench-proven with a board-to-board stub (19 Dec 2026, see below), but no firmware or mobile implementation yet. This is an application
 control channel, not a replacement radio network. Baseline reporting cannot
 require a continuously paired phone. Do not reserve production UUIDs before
 reviewing interoperability and pairing UX.
@@ -94,8 +94,13 @@ firmware; no firmware reflash is needed.** `aioble` is still not installed - it
 can be added via `mip`, or the built-in low-level `bluetooth` API can be used
 dependency-free.
 
-**VERDICT:** the BLE control channel is **unblocked** on the current firmware.
-Next concrete step (card 16 items 2-4): stub the GATT service on a board and
-prove a central (phone or second board) connects and exchanges a framed
-command. BLE advertising is in scope for the bench (maintainer authorised BLE
-on 19 December 2026).
+**VERDICT:** the BLE control channel is **unblocked** on the current firmware,
+and its GATT mechanics are now **bench-proven** (card 16 items 2-4). A
+board-to-board stub proof on 19 December 2026 (peripheral Wawet-7288, central
+Wawet-7cf0; BLE advertising authorised by the maintainer) ran the full loop:
+advertise -> scan -> connect -> service/characteristic discovery -> framed
+command write (op 0x01, request id 1) -> framed result notify (op 0x80, request
+id 1 echoed) -> PASS. The stubs are committed as
+`devices/drive/firmware/test_ble_periph.py` and `test_ble_central.py`. This
+proves the control-channel mechanics only; pairing/ownership and the production
+protocol remain future D07 work.
