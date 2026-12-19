@@ -96,23 +96,29 @@ and the parser never invents a position or time. The module is pure Python
 
 `test_gps_spike.py` is the receive-only on-device bench harness: UART on the
 V4 GNSS pins (board RX GPIO38 <- module TX, 9600 8N1 default), VGNSS_Ctrl
-(GPIO34) driven high as a best-effort power enable, GPIO39 never written. It
+(GPIO34) driven low as a best-effort power enable (active-LOW P-FET gate),
+GPIO39 never written. It
 observes for 45 s (covers vendor cold-start TTFF), prints sentence stats, the
 fix, and recent raw sentences, and completes with `DEVICE_TEST_EXIT 0` — a
 dry run with nothing connected is expected and harmless. No RF is emitted and
 nothing is flashed, so it needs no authorisation.
 
-Status (19 December 2026): host-tested — `tests/test_wawet_gps_host.py`
-(29 tests: checksums, GGA/RMC/ZDA, coordinate signs, D03 gating, epoch maths
-vs a `datetime` oracle, split/garbage/overflow robustness) — all green under
-the repo gate. On-device dry run passed the same day on Wawet-7288
-(`DEVICE_TEST_EXIT 0`: UART up on GPIO38, VGNSS_Ctrl driven, 45 s window,
-`seen=0` as expected with no module fitted). Real-module evidence (TTFF, fix
-validity, accuracy, sentence mix) comes when the maintainer's Lobamop L76K
-four-pack arrives (~22 December; ordered 19 December — see
-`docs/research/gnss-module-candidates.md` and ADR 0012). App-core integration
-(a `LocationProvider` adapter over `NmeaParser`) is deliberately deferred
-until the module is physically validated.
+Status (19 December 2026): an independent adversarial review returned
+fail-closed and every finding is remediated — the bench harness now drives
+VGNSS_Ctrl active-LOW (it had been driving it high, which would have left the
+module unpowered on the bench), and the parser rejects non-finite or
+out-of-range coordinates, clears stale time/date on malformed fields, validates
+day-per-month (leap-aware), and gates freshness against a receiver-declared GGA
+no-fix. Host-tested — `tests/test_wawet_gps_host.py` (39 tests: the original 29
+plus 10 regression pins, one per review fix) — all green under the repo gate
+(199 tests). On-device: the dry run passed on Wawet-7288 (`DEVICE_TEST_EXIT 0`)
+and parse validation (`test_gps_parse.py`) passes 23/23 on the board under
+MicroPython v1.29, including the new inf/range/GGA-contradiction checks.
+Real-module evidence (TTFF, fix validity, accuracy, sentence mix) comes when
+the maintainer's Lobamop L76K four-pack arrives (~22 December; ordered 19
+December — see `docs/research/gnss-module-candidates.md` and ADR 0012).
+App-core integration (a `LocationProvider` adapter over `NmeaParser`) is
+deliberately deferred until the module is physically validated.
 
 ## Device constraint discovered
 

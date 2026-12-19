@@ -52,6 +52,17 @@ suggests the 8-pin order GND, VGNSS_Ctrl (GPIO34), 3V3, GPIO39, GPIO38, GPIO40,
 GPIO41, GPIO42. The board's 3.3V rail is rated 500 mA output (datasheet Table
 3.3), so a 25–29 mA GNSS module fits comfortably.
 
+**FACT (VGNSS_Ctrl polarity verified 19 December 2026, external):** VGNSS_Ctrl
+is **active-LOW** — it gates an AO3401A P-channel MOSFET high-side switch
+(Heltec V4.2/V4.3 schematic, Q7), so a LOW gate powers the module. Corroborated
+by chiptron.eu's V4 pin guide ("VGNSS_Ctrl - switches on GNSS module power,
+logic 0 = on") and an OpenELAB bring-up thread for this board with an L76K
+("#define VGNSS_CTRL 34 // LOW = GNSS port powered ON"; driving the pin LOW
+enables Q7). Caveat (espboards.dev): the **S3R8 octal-PSRAM variant** consumes
+GPIO33-37 for PSRAM and moves GNSS power control to **GPIO42**; the standard
+(S3R2) map — which this board's `HTIT-WB32LAF` preset matches — uses GPIO34.
+Confirm the PSRAM variant if a fitted module yields no sentences.
+
 **FACT (Sources 4, 16, 24):** Heltec sells an "L76K GNSS Module — QUECTEL L76K
 GNSS module with ceramic antenna", listed USD 8.00, interface "1.25mm 8-Pin
 SMD, with 8P adapter cable", stated "fully compatible with WiFi LoRa 32 V4 and
@@ -67,12 +78,13 @@ gating between fixes. No dependencies: a minimal NMEA sentence parser is
 sufficient. Meshtastic already drives L76K-class GNSS on these boards, so
 wiring patterns exist upstream (INFERENCE, not imported code).
 
-**OPEN QUESTION:** the exact 8-pin order and TX/RX polarity must be verified
-against the datasheet figure (Source 5) at integration; the connector's
-presence on our specific three boards and their PCB revisions are unconfirmed
-([rnode-v4-verification](rnode-v4-verification.md) records the revision as
-unresolved; the boards were not visually inspected). Physical inspection is
-the first spike step.
+**OPEN QUESTION:** the exact 8-pin order and UART TX/RX polarity must be
+verified against the datasheet figure (Source 5) at integration; the
+connector's presence on our specific three boards and their PCB revisions are
+unconfirmed ([rnode-v4-verification](rnode-v4-verification.md) records the
+revision as unresolved; the boards were not visually inspected). Physical
+inspection is the first spike step. (The separate VGNSS_Ctrl power-enable
+polarity is now resolved: active-LOW — see the FACT above.)
 
 ## Candidate A — Heltec L76K GNSS module (vendor-matched accessory)
 

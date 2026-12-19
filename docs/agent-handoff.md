@@ -528,3 +528,44 @@ marking, cable/antenna contents, SH1.25-8 plug fit), run the spike (if all
 checksums fail the carrier may ship at 38400/115200), then take cold/warm TTFF
 and time-validity measurements. App-core `LocationProvider` integration is
 deliberately deferred until the module is physically validated.
+
+## GPS core adversarial review and remediation — 19 December 2026
+
+The maintainer ordered an independent adversarial review of the GPS/NMEA
+receive core (option 3 of the next-branch choice, "3 then 1") before Monday's
+hardware run. A fresh-context reviewer returned **fail-closed (passed=false)**:
+three logic errors, three design concerns, eight suggestions. Every blocking
+finding is remediated and verified:
+
+- **Hardware polarity (logic error 1):** `test_gps_spike.py` drove VGNSS_Ctrl
+  (GPIO34) HIGH as a "power enable", but VGNSS_Ctrl gates an AO3401A P-FET
+  high-side switch and is **active-LOW** (Heltec V4.x schematic Q7; chiptron.eu
+  "logic 0 = on"; an OpenELAB bring-up thread for this board + L76K). Driven
+  high, the module would have stayed unpowered on the bench (seen=0,
+  misdiagnosed as a wiring fault). Fixed to drive LOW; the S3R8 octal-PSRAM
+  variant caveat (GNSS power moves to GPIO42) is documented and a no-sentences
+  diagnostic was added. The research doc's open polarity question is resolved.
+- **Non-finite coordinates (logic error 2):** a checksum-valid sentence carrying
+  "-inf"/"nan" in a coordinate field raised OverflowError/ValueError out of
+  `feed()`, breaking the never-raises-on-garbage contract. `_to_e5` now rejects
+  non-finite values and requires a decimal point.
+- **Range hole (logic error 3):** "9030.0000,N" passed the old `degrees > 90`
+  check (90 is not > 90) and yielded an impossible 90.5-degree latitude. The
+  final decimal is now bounded by max_deg (90/180).
+- **D03 staleness/contradiction (design concern 1):** a malformed time or date
+  field kept the previous valid value (a stale time could ride along with a
+  fresh position through the gate), and a GGA quality-0 no-fix could be
+  contradicted by RMC 'A'. Malformed time/date now clear the field, and
+  freshness additionally requires that a seen GGA has not declared no-fix.
+- **UART tx fallback (design concern 2):** removed - it constructed the GPIO39
+  tx pin the receive-only contract forbids; rx-only now, with init failure
+  surfacing as `GPS_SPIKE_ERROR` / exit 2.
+- **Test quality (design concern 3):** the tautological `check(name, True)` in
+  the on-device harness is a real assertion, and 10 host regression tests (one
+  per fix) plus 3 new on-device checks pin the behaviour.
+
+Verification: host suite 39/39 (was 29), repo gate green at 199 tests, on-device
+parse validation 23/23 on Wawet-7288 under MicroPython v1.29 (the new
+inf/range/GGA-contradiction checks included). Commit `fc75b3c` (code) plus the
+docs commit that follows. Real-module bench evidence still pending the L76K
+arrival (~22 December); next branch is BLE design + feasibility (card 16).
