@@ -81,11 +81,21 @@ authentication rides the existing signed-envelope mechanism (`wawet_sec`) rather
 than BLE-native pairing. BLE pairing/bonding and the authenticated out-of-band
 ownership flow remain future D07 work, off the MVP critical path.
 
-**VERDICT:** the BLE control channel (advertise + GATT server + framed
-command/result/events) is feasible on these boards with `aioble`; the
-ownership/pairing mechanism is the open design problem, deliberately deferred
-for the MVP. Next concrete step: stub the GATT service on a board and prove a
-phone connects and exchanges a framed command (card 16 items 2-4). Note that
-bench proof requires the board to advertise over 2.4 GHz BLE - the prior RF
-go-ahead covered the 868 MHz LoRa trial, so confirm BLE advertising is in scope
-for the bench before emitting.
+**EMPIRICAL FINDING (corrected, 19 December 2026, Wawet-7288, BLE advertising
+authorised by the maintainer):** the flashed MicroPython build **does** provide
+a functional BLE controller. An earlier smoke test wrongly reported ENODEV
+because it never called `ble.active(True)` to power the radio first - the
+MicroPython `bluetooth` API requires explicit activation before any other
+method, and an un-activated radio returns ENODEV. The corrected test on
+Wawet-7288: `ble.active(True)` -> True; `ble.config('mac')` printed a MAC
+(stack up); `ble.gap_advertise(...)` started advertising;
+`ble.gap_advertise(None)` stopped it cleanly. **BLE is available on the current
+firmware; no firmware reflash is needed.** `aioble` is still not installed - it
+can be added via `mip`, or the built-in low-level `bluetooth` API can be used
+dependency-free.
+
+**VERDICT:** the BLE control channel is **unblocked** on the current firmware.
+Next concrete step (card 16 items 2-4): stub the GATT service on a board and
+prove a central (phone or second board) connects and exchanges a framed
+command. BLE advertising is in scope for the bench (maintainer authorised BLE
+on 19 December 2026).
