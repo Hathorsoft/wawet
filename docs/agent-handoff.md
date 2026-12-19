@@ -71,8 +71,9 @@ simple-edge responsibility principle and original-work licence scope.
 Experimental: Reticulum product suitability and fixed compact encoding.
 Proposed/unresolved: hardware parts/host, production transport/security,
 BLE command bodies/pairing and commercial radio profile. Decided 19 December
-2026: the location/time source is an onboard GNSS module (purchase on hold
-under the no-spend rule) and MVP key provisioning uses pre-provisioned bench
+2026: the location/time source is an onboard GNSS module (ADR 0012; the
+maintainer ordered a Lobamop L76K four-pack, expected ~22 December, superseding
+the earlier no-spend hold) and MVP key provisioning uses pre-provisioned bench
 keys (BLE pairing deferred).
 
 Read [ADRs](architecture/adr/README.md) for rationale. A changed decision needs
@@ -497,3 +498,33 @@ when there is no fresh fix (D03).
 A04 remains open: the scaffold is partial, with GNSS/time, tactile UI, power and
 BLE integration still ahead, and host-to-board wire interop untested. No gate
 was flipped and no card was marked complete by this work alone.
+
+## GNSS decision, study and NMEA receive core — 19 December 2026
+
+Card 06 advanced without flipping any gate: the location/time direction is
+recorded in ADR 0012 (onboard GNSS supplies time and location), a desk study
+compared three candidate module classes against vendor datasheets
+(`docs/research/gnss-module-candidates.md`, 28-source ledger; reseller listings
+contradicted the primary docs on Galileo/SBAS support and were not adopted),
+and the maintainer ordered a Lobamop L76K four-pack from Amazon UK (expected
+~22 December; the L76K is Candidate A). The inventory note lives in
+`docs/research/standalone-host-bench.md`.
+
+The receive half of the spike is pre-built and host-tested: `wawet_gps.py`
+(dependency-free NMEA-0183 parser — GGA/RMC/ZDA any talker, checksum-verified,
+e5 coordinates, pure-integer UTC epoch, `GpsFix` duck-typing `wawet_app.Fix`,
+D03 freshness gate = RMC 'A' + coordinates + time) with 29 host tests, plus
+`test_gps_spike.py`, a receive-only on-device harness (UART GPIO38 at 9600
+8N1, VGNSS_Ctrl GPIO34 enable, no RF, no flash). The dry run passed on
+Wawet-7288 (`DEVICE_TEST_EXIT 0`, `seen=0` with no module fitted); the gate is
+green at 189 tests. Commits `6751b2b`, `6c8f01c`, `d248418`, `3fc07eb`,
+`93e3171`, `94e9d67` were pushed to `origin/main` on 19 December after
+maintainer instruction.
+
+Trello card 06 carries the decision, study, order and harness comments; its
+checklist stands at 3/4 (the accuracy/cost/power comparison stays open until
+bench evidence exists). Next: on arrival, inspect the carrier (genuine Quectel
+marking, cable/antenna contents, SH1.25-8 plug fit), run the spike (if all
+checksums fail the carrier may ship at 38400/115200), then take cold/warm TTFF
+and time-validity measurements. App-core `LocationProvider` integration is
+deliberately deferred until the module is physically validated.
