@@ -276,3 +276,20 @@ purchase question for task 03 hosts once the private-network and clock-evidence
 conditions are confirmed, but it does not replace the task 04 candidate screen.
 No purchase, RF transmission, outreach or gate closure was performed or
 authorised by this record.
+
+## GNSS module order — 19 December 2026
+
+The maintainer ordered a four-pack of Lobamop L76K GNSS modules from Amazon UK
+(expected delivery around Monday 22 December 2026; maintainer statement and
+their own purchase decision). L76K is the Candidate A chip class from the
+[GNSS module candidates](gnss-module-candidates.md) desk study: four units
+cover the three Heltec bench boards plus one spare. This is an inventory record
+from a maintainer statement, not bench evidence. To verify on arrival: genuine
+Quectel chip marking, included cable/antenna contents, and fit with the V4
+family's SH1.25-8-pin GNSS interface (the study's Candidate A integration
+path). The post-arrival sequence per the study: physical board inspection
+(connector presence and PCB revision; no RF, no flash), then the receive-only
+bench NMEA spike (UART on GPIO38/39 at 9600 8N1; no RF authorisation or flash
+needed), then cold/warm-start and time-validity measurements for the card 06
+evidence. No measurements, formal module selection or gate closure are
+established by this record.
