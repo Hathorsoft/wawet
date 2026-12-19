@@ -92,8 +92,13 @@ brief is represented in [vision](vision.md), [Drive requirements](../devices/dri
 5. Public reports remain unauthenticated; spoofing, tampering, Sybil attacks and
    radio flooding are unsolved. There are no confirmations/disputes or trust scores.
 
-No firmware, mobile frontend, custom CAD/PCB/enclosure, signed update path,
-production BLE protocol, manufacturing qualification or certification exists.
+A hardware-validated MicroPython port of the wire protocol and authenticated
+envelope exists at [Drive firmware](../devices/drive/firmware/README.md) —
+bit-exact with the CPython reference on three Heltec boards (A04 groundwork; the
+device build lacks `hmac`, so HMAC-SHA256 is done per RFC 2104). Complete drive
+firmware (radio bearer, GNSS, UI, power), mobile frontend, custom CAD/PCB/
+enclosure, signed update path, production BLE protocol, manufacturing
+qualification or certification still do not exist.
 No real radio or vehicle experiment was performed. Read [adversarial review](architecture/adversarial-review.md),
 [threat model](security/threat-model.md), [privacy](security/privacy.md),
 [UK regulation](research/uk-regulatory.md) and
