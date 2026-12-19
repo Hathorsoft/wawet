@@ -20,9 +20,10 @@ Reticulum.
 
 Add `wawet.lora_transport`: a dull custom transport that replaces Reticulum's
 role for the MVP. It is a broadcast byte link — no addressing, no routing, no
-connection setup — carrying opaque bytes. Authenticity, replay and flood
-protection stay in the v1/v2 envelope; the transport enforces only a payload
-bound. The radio is injected as a `RadioLink`, so the same transport drives a
+connection setup — carrying opaque bytes. Authenticity and key pinning stay in the v1/v2 envelope;
+replay/flood protection is a host-ingest concern (`wawet.security`) that the
+transport and device bearer deliberately do not implement, and the transport
+enforces only a payload bound. The radio is injected as a `RadioLink`, so the same transport drives a
 real SX1262 on the Drive boards or the in-memory `SimulatedRadioLink` (wired by
 `BroadcastNetwork`) used by the tests and desktop simulator.
 `CustomLoraTransport` implements the frozen `EventTransport` boundary
@@ -38,7 +39,7 @@ dependency and deadweight at this scope. Reusing `RnsTransportAdapter` over a
 custom backend was feasible (the seam is generic) but retains the RNS name and
 framing; a dedicated dull module states the pivot more honestly. Adding
 dedup/retry to the transport was rejected as premature: a three-node direct
-broadcast has no relays, and replay protection already lives in the envelope.
+broadcast has no relays, and replay protection lives in host ingest (`wawet.security`), not the transport.
 
 ## Consequences
 
