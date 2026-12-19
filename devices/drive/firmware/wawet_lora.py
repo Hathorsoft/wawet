@@ -3,9 +3,10 @@
 Drives the SX1262 directly through the micropython-lib ``lora-sx126x`` driver
 that already ships on the Heltec boards (``lib/lora``), replacing the
 µReticulum LoRaInterface for the MVP. It is a dull broadcast byte link:
-``send()`` and ``poll()`` move opaque frames and nothing else. Authenticity,
-key pinning and replay protection stay in the v2 envelope (``wawet_sec``);
-this module deliberately adds no second crypto path.
+``send()`` and ``poll()`` move opaque frames and nothing else. Authenticity
+and key pinning stay in the v2 envelope (``wawet_sec``); replay/flood guards
+are a host-ingest concern, not on-device. This module deliberately adds no
+second crypto path.
 
 The bench profile mirrors the authorised 6/6 campaign: 868.3 MHz centre,
 SF8 / BW125 / CR4-5, and a 5 dBm conducted cap (IR2030/1/16). Every transmit
@@ -53,6 +54,12 @@ DIO2_RF_SW = True  # the driver steers the on-board RF switch through DIO2
 MAX_PAYLOAD = 255  # SX1262 LoRa frame limit
 LBT_MAX_MS = 2000  # bound on listen-before-talk backoff
 LBT_FALLBACK_DBM = -90.0  # used if noise-floor calibration fails
+# Regulatory envelope guards (IR2030/1/16). The micropython-lib driver does not
+# clamp output_power itself, so these are enforced here rather than left to the
+# caller: the cap and band are the only radio-compliance controls in the stack.
+MAX_OUTPUT_POWER_DBM = 5  # conducted bench cap; never exceed (25 mW e.r.p. band)
+FREQ_MIN_KHZ = 868000  # IR2030/1/16 authorised band lower edge
+FREQ_MAX_KHZ = 868600  # IR2030/1/16 authorised band upper edge
 
 
 class RadioError(RuntimeError):
@@ -69,6 +76,7 @@ class SX1262Radio:
 
     def __init__(self, cfg=None, pins=None, lbt_max_ms=LBT_MAX_MS):
         self._cfg = dict(BENCH_CFG if cfg is None else cfg)
+        self._validate_cfg()
         pin_map = dict(PINS if pins is None else pins)
         self._pins = pin_map
         self._lbt_max_ms = lbt_max_ms
@@ -78,9 +86,34 @@ class SX1262Radio:
         self.crc_errors = 0
         self.lbt_waits = 0
         self.lbt_forced = 0
+        self.lbt_probe_errors = 0
         self._closed = False
         self._modem = None
         self._init_with_retry()
+
+    def _validate_cfg(self):
+        """Reject configs that would breach the authorised radio envelope.
+
+        The 5 dBm conducted cap and the IR2030/1/16 868.0-868.6 MHz band are
+        the only regulatory controls in the stack; the micropython-lib driver
+        does not clamp output_power itself, so a caller-supplied cfg could
+        otherwise transmit a non-compliant carrier. Fail loud instead.
+        """
+        cfg = self._cfg
+        power = cfg.get("output_power", BENCH_CFG["output_power"])
+        if not isinstance(power, (int, float)) or power > MAX_OUTPUT_POWER_DBM:
+            raise RadioError(
+                "output_power %r exceeds the %d dBm bench/regulatory cap"
+                % (power, MAX_OUTPUT_POWER_DBM)
+            )
+        freq = cfg.get("freq_khz", BENCH_CFG["freq_khz"])
+        if not isinstance(freq, (int, float)) or not (
+            FREQ_MIN_KHZ <= freq <= FREQ_MAX_KHZ
+        ):
+            raise RadioError(
+                "freq_khz %r is outside the authorised 868.0-868.6 MHz band"
+                % (freq,)
+            )
 
     # --- initialisation ---
 
@@ -150,6 +183,7 @@ class SX1262Radio:
                 thr = -60.0  # sanity clamp: never demand a -54 dBm carrier
             self._lbt_threshold_dbm = thr
         except Exception:
+            self.lbt_probe_errors += 1
             self._lbt_threshold_dbm = LBT_FALLBACK_DBM
 
     # --- listen-before-talk ---
@@ -162,7 +196,11 @@ class SX1262Radio:
             raw = self._modem._cmd("B", 0x15, n_read=2)[1]
             return (-raw / 2) >= thr
         except Exception:
-            return False  # a failed probe reads clear; LBT can't stall TX forever
+            # A failed probe reads clear so LBT can't stall TX forever, but
+            # count it: silent probe failure would otherwise mean un-LBT'd TX
+            # with no indication (e.g. a driver update breaking the RSSI cmd).
+            self.lbt_probe_errors += 1
+            return False
 
     def _lbt_wait(self):
         deadline = time.ticks_add(time.ticks_ms(), self._lbt_max_ms)
@@ -208,7 +246,11 @@ class SX1262Radio:
                 pass
             return None
         if rx and rx is not True:
-            if hasattr(rx, "valid_crc") and not rx.valid_crc:
+            if getattr(rx, "crc_error", False):
+                # With rx_crc_error set the driver RETURNS bad-CRC packets
+                # flagged via crc_error (it never clears valid_crc), so test
+                # that field; drop corrupt bytes rather than handing them to
+                # the envelope, and count them.
                 self.crc_errors += 1
                 return None
             self.received += 1
