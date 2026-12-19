@@ -1,11 +1,11 @@
-# Drive firmware groundwork — MicroPython protocol & auth port
+# Drive firmware groundwork — MicroPython protocol, auth & custom LoRa bearer
 
-Hardware-validated MicroPython port of the Wawet wire protocol: the v1
-road-event envelope (`wawet_proto.py`) and the v2 authenticated envelope
-(`wawet_sec.py`). This is the device-side half of the protocol — the building
-blocks A04 (Standalone Drive integration) will run on the Heltec/ESP32-S3. It
-is **not** complete Drive firmware: there is no radio bearer (muReticulum/RNS
-wiring), GNSS, user interface, or power management here yet.
+Hardware-validated MicroPython building blocks for the Wawet Drive on the
+Heltec/ESP32-S3: the v1 road-event envelope (`wawet_proto.py`), the v2
+authenticated envelope (`wawet_sec.py`), and a **custom LoRa bearer**
+(`wawet_lora.py`) that replaces muReticulum/RNS for the MVP. This is device-side
+groundwork, **not** complete Drive firmware: GNSS, user interface and power
+management are still ahead (A04).
 
 ## Validation status (19 December 2026)
 
@@ -28,6 +28,23 @@ malformed-frame rejection. All pass on every board. The host cross-check
 `wawet.protocol`/`wawet.security`; the `VECTORS` lines are identical across
 CPython and all three devices.
 
+## Custom LoRa bearer (no muReticulum)
+
+`wawet_lora.py` drives the SX1262 directly through the micropython-lib
+`lora-sx126x` driver that already ships on the boards (`lib/lora`) — no
+muReticulum, no RNS, no LXMF. It is a dull broadcast byte link (`send`/`poll`)
+on the authorised bench profile (868.3 MHz, SF8/BW125, CR4-5, **5 dBm conducted
+cap**), with listen-before-talk gating every transmit and bounded random
+backoff, because the SX1262 is half-duplex. Authenticity stays in the v2
+envelope (`wawet_sec.py`); the bearer adds no crypto of its own.
+
+`test_lora_bearer.py` is the on-device bench harness: each board signs a
+RoadEvent with a shared public bench key, broadcasts the 86-byte v2 frame 3×
+(LBT-gated, after a random initial offset), and verifies every distinct peer
+frame it hears. Validated 19 December 2026 on all three boards — a three-node
+authenticated exchange delivered and verified **6/6** frames with zero CRC
+errors and zero verify failures.
+
 ## Device constraint discovered
 
 The board's MicroPython build **ships no `hmac` module**. HMAC-SHA256 is
@@ -39,11 +56,18 @@ therefore implemented manually per RFC 2104 over `hashlib.sha256`
 
 ## Reproduce
 
-1. Upload to a board (one connection):
-   `mpremote connect /dev/ttyACM<n> fs cp wawet_proto.py wawet_sec.py test_device_auth.py :`
-2. Run on-device: `mpremote connect /dev/ttyACM<n> exec "import test_device_auth"`
-3. Host reference: `python cpython_ref.py`
-4. Diff the `VECTORS` lines from (2) and (3); they must match exactly.
+Protocol/auth checks (one board):
+
+1. `mpremote connect /dev/ttyACM<n> fs cp wawet_proto.py wawet_sec.py test_device_auth.py :`
+2. `mpremote connect /dev/ttyACM<n> exec "import test_device_auth"`
+3. Host reference: `python cpython_ref.py`; diff the `VECTORS` lines — identical.
+
+Custom bearer (all three boards, started roughly together):
+
+1. `mpremote connect /dev/ttyACM<n> fs cp wawet_lora.py test_lora_bearer.py :`
+2. Run `test_lora_bearer.py` on each board; each should report
+   `verified=2 failed=0` (its two peers), with `crc_err=0`.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
-not a secret; it exists only so CPython and the device encode identical frames.
+not a secret; it exists only so CPython and the device encode identical frames,
+and so bench boards can verify each other.
