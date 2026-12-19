@@ -1,0 +1,410 @@
+"""Wawet Drive GPS/NMEA receive core - a dependency-free NMEA-0183 parser.
+
+Pre-built for the card 06 bench spike: the maintainer ordered four Lobamop
+L76K GNSS modules (Amazon UK, expected ~22 December 2026); the L76K is the
+Candidate A class from ``docs/research/gnss-module-candidates.md``. This module
+is the receive half of that spike - it turns the module's NMEA stream into fix
+readings. It is pure Python with no board imports, so it imports under CPython
+(``tests/test_wawet_gps_host.py``) and runs unchanged on the board.
+
+The L76K outputs NMEA-0183 at 9600 baud by default (Quectel hardware design,
+Source 14 of the study). The board-side wiring for the V4 family's SH1.25-8-pin
+GNSS interface is documented in the study: UART on GPIO38 (board RX, from the
+module TX), GPIO39 TX (unused - this spike is receive-only), GPIO40 wake,
+GPIO41 PPS, GPIO42 RST, plus VGNSS_Ctrl (GPIO34) as the module power enable.
+
+Scope and limits:
+
+* Parses GGA, RMC and ZDA from any talker id (GP/GN/GL/BD/QZ/...); other
+  sentence types are counted and skipped. Checksums are verified; corrupt
+  sentences are dropped, never parsed.
+* ``GpsFix.fresh`` is the D03 gate in NMEA terms: an active fix needs RMC
+  status 'A', coordinates and a time (GGA quality/sats/hdop are bench
+  evidence, not gate inputs). Without it a report must be withheld - the
+  parser never invents a position or time.
+* Two-digit years map to 2000-2099 (documented assumption: GNSS receivers in
+  service post-2000 only emit 20xx dates).
+* ``GpsFix`` duck-types ``wawet_app.Fix`` (``latitude_e5``/``longitude_e5``/
+  ``heading_cdeg``/``fresh``), so a future location-provider adapter can hand
+  fixes straight to the app core. Integration is deliberately NOT wired yet:
+  it lands after the module is physically validated (cold/warm starts,
+  time-validity, poor-sky behaviour - the card 06 evidence).
+* Bounded by construction: line buffer capped (``max_line``), recent-sentence
+  debug list capped, low-cardinality integer stats. Never raises on garbage.
+"""
+
+MAX_LINE_DEFAULT = 128  # NMEA-0183 caps a sentence at 82 chars; 128 is headroom
+MAX_RECENT = 8  # debug window of recent raw sentences
+
+
+def _days_from_civil(year, month, day):
+    """Days since 1970-01-01 for a proleptic Gregorian date (Hinnant's
+    algorithm, pure integer arithmetic - no datetime dependency)."""
+    if month <= 2:
+        year -= 1
+    era = year // 400 if year >= 0 else (year - 399) // 400
+    year_of_era = year - era * 400
+    day_of_year = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
+    return era * 146097 + day_of_era - 719468
+
+
+class GpsFix:
+    """One merged GNSS reading: position, time and the D03 freshness gate.
+
+    Duck-types ``wawet_app.Fix``; the extra fields (quality, satellites, hdop,
+    utc_time/utc_date/epoch_seconds) are what the card 06 evidence needs.
+    ``fresh`` is computed, never stored: it is True only when the stream says
+    the fix is active, positioned and timed.
+    """
+
+    __slots__ = (
+        "latitude_e5",
+        "longitude_e5",
+        "heading_cdeg",
+        "quality",
+        "satellites",
+        "hdop",
+        "utc_time",
+        "utc_date",
+        "epoch_seconds",
+        "_status",
+    )
+
+    def __init__(self):
+        self.latitude_e5 = None
+        self.longitude_e5 = None
+        self.heading_cdeg = None
+        self.quality = 0
+        self.satellites = 0
+        self.hdop = None
+        self.utc_time = None
+        self.utc_date = None
+        self.epoch_seconds = None
+        self._status = None
+
+    @property
+    def fresh(self):
+        """D03 gate: RMC active status, coordinates and a time.
+
+        GGA quality/satellites/hdop are bench evidence, not gate inputs: RMC
+        'A' is the receiver's own fix-valid declaration, and an RMC-only
+        receiver would otherwise never report.
+        """
+        return (
+            self._status == "A"
+            and self.latitude_e5 is not None
+            and self.longitude_e5 is not None
+            and self.utc_time is not None
+        )
+
+    def describe(self):
+        """One-line human-readable status for bench logs."""
+        if not self.fresh:
+            return "no fresh fix (status=%s quality=%d sats=%d)" % (
+                self._status,
+                self.quality,
+                self.satellites,
+            )
+        return "FIX lat=%s lon=%s t=%s date=%s epoch=%s q=%d sats=%d hdop=%s" % (
+            self.latitude_e5,
+            self.longitude_e5,
+            self.utc_time,
+            self.utc_date,
+            self.epoch_seconds,
+            self.quality,
+            self.satellites,
+            self.hdop,
+        )
+
+
+def _to_int(value):
+    """int or None; never raises."""
+    if not value:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _to_float(value):
+    """float or None; never raises."""
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _to_e5(value, hemi, max_deg):
+    """NMEA ddmm.mmmm (+ hemisphere) -> degrees * 1e5 as int, or None.
+
+    Out-of-range or malformed coordinates yield None (no fix), never a guess.
+    Rounding is nearest; ties may differ by 1 unit between CPython and
+    MicroPython (irrelevant at 1e-5 degrees, and bench vectors avoid ties).
+    """
+    if not value or len(value) < 4:
+        return None
+    if hemi not in ("N", "S", "E", "W", "n", "s", "e", "w"):
+        return None
+    raw = _to_float(value)
+    if raw is None:
+        return None
+    degrees = int(raw / 100)
+    minutes = raw - degrees * 100
+    if degrees > max_deg or minutes >= 60 or minutes < 0:
+        return None
+    decimal = degrees + minutes / 60.0
+    if hemi in ("S", "s", "W", "w"):
+        decimal = -decimal
+    return int(round(decimal * 100000.0))
+
+
+def _parse_hhmmss(value):
+    """'hhmmss[.sss]' -> (hh, mm, ss) ints, or None if malformed."""
+    if not value or len(value) < 6:
+        return None
+    head = value[:6]
+    for ch in head:
+        if not ("0" <= ch <= "9"):
+            return None
+    hh = int(head[0:2])
+    mm = int(head[2:4])
+    ss = int(head[4:6])
+    if hh > 23 or mm > 59 or ss > 59:
+        return None
+    return (hh, mm, ss)
+
+
+def _parse_ddmmyy(value):
+    """'ddmmyy' -> (year, month, day) with yy mapped to 2000-2099, or None."""
+    if not value or len(value) != 6:
+        return None
+    for ch in value:
+        if not ("0" <= ch <= "9"):
+            return None
+    day = int(value[0:2])
+    month = int(value[2:4])
+    year = 2000 + int(value[4:6])
+    if month < 1 or month > 12 or day < 1 or day > 31:
+        return None
+    return (year, month, day)
+
+
+class NmeaParser:
+    """Streaming NMEA-0183 parser: ``feed`` bytes, read ``fix``.
+
+    Feed any chunk boundary; partial sentences are buffered (capped at
+    ``max_line``). Checksum-failed, malformed and field-level errors are
+    counted in ``stats`` and never raise. ``recent`` keeps the last few raw
+    sentences (pre-checksum) for bench debugging.
+    """
+
+    def __init__(self, max_line=MAX_LINE_DEFAULT):
+        if max_line < 8:
+            raise ValueError("max_line must be at least 8")
+        self.max_line = max_line
+        self.fix = GpsFix()
+        self.stats = {
+            "seen": 0,
+            "checksum_error": 0,
+            "malformed": 0,
+            "parse_error": 0,
+            "line_overflow": 0,
+            "gga": 0,
+            "rmc": 0,
+            "zda": 0,
+            "other": 0,
+        }
+        self.recent = []
+        self._buf = bytearray()
+        self._time = None  # 'hhmmss[.sss]'
+        self._date = None  # (year, month, day)
+        self._status = None  # RMC 'A'/'V'
+        self._lat = None
+        self._lon = None
+        self._quality = 0
+        self._satellites = 0
+        self._hdop = None
+        self._heading = None
+
+    def _metric(self, name):
+        self.stats[name] = self.stats.get(name, 0) + 1
+
+    def feed(self, data):
+        """Consume bytes/bytearray/str; returns the latest ``fix``."""
+        if isinstance(data, str):
+            data = data.encode()
+        for byte in data:
+            if byte == 0x0A:  # LF ends a sentence
+                if self._buf:
+                    self._sentence(bytes(self._buf))
+                self._buf = bytearray()
+            elif byte == 0x0D:  # CR ignored
+                continue
+            elif byte == 0x24:  # '$' starts (or restarts) a sentence
+                self._buf = bytearray((0x24,))
+            elif len(self._buf) >= self.max_line:
+                self._metric("line_overflow")
+                self._buf = bytearray()
+            else:
+                self._buf.append(byte)
+        return self.fix
+
+    def _sentence(self, raw):
+        self._metric("seen")
+        if len(self.recent) >= MAX_RECENT:
+            del self.recent[0]
+        self.recent.append(raw.decode("ascii", "replace"))
+        try:
+            text = raw.decode("ascii")
+        except UnicodeDecodeError:
+            self._metric("malformed")
+            return
+        text = text.strip()
+        if not text.startswith("$"):
+            self._metric("malformed")
+            return
+        body, star, checksum = text[1:].partition("*")
+        if not star:
+            self._metric("malformed")
+            return
+        if len(checksum) != 2:
+            self._metric("malformed")
+            return
+        computed = 0
+        for ch in body.encode("ascii"):
+            computed ^= ch
+        try:
+            stated = int(checksum, 16)
+        except ValueError:
+            self._metric("checksum_error")
+            return
+        if computed != stated:
+            self._metric("checksum_error")
+            return
+        # Sentence type: 3 chars after a 2-char talker (NMEA standard: comma
+        # at body[5]), or 3 chars alone for talker-less receivers (comma at
+        # body[3]). body[3] == ',' unambiguously marks the talker-less form.
+        if len(body) < 5:
+            self._metric("malformed")
+            return
+        if body[3] == ",":
+            kind = body[0:3]
+            rest = body[4:] if len(body) > 4 else ""
+        elif len(body) >= 6 and body[5] == ",":
+            kind = body[2:5]
+            rest = body[6:]
+        else:
+            self._metric("malformed")
+            return
+        fields = rest.split(",") if rest else []
+        if kind == "GGA":
+            self._gga(fields)
+        elif kind == "RMC":
+            self._rmc(fields)
+        elif kind == "ZDA":
+            self._zda(fields)
+        else:
+            self._metric("other")
+
+    def _rebuild(self):
+        self.fix.latitude_e5 = self._lat
+        self.fix.longitude_e5 = self._lon
+        self.fix.heading_cdeg = self._heading
+        self.fix.quality = self._quality
+        self.fix.satellites = self._satellites
+        self.fix.hdop = self._hdop
+        self.fix.utc_time = self._time
+        self.fix.utc_date = (
+            "%02d%02d%02d" % (self._date[0] % 100, self._date[1], self._date[2])
+            if self._date
+            else None
+        )
+        seconds = self._time_hhmmss_seconds()
+        if self._date and seconds is not None:
+            self.fix.epoch_seconds = (
+                _days_from_civil(self._date[0], self._date[1], self._date[2]) * 86400 + seconds
+            )
+        else:
+            self.fix.epoch_seconds = None
+        self.fix._status = self._status
+
+    def _time_hhmmss_seconds(self):
+        parts = _parse_hhmmss(self._time)
+        if parts is None:
+            return None
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+    def _set_time(self, value):
+        """Store an HHMMSS time only if it parses; count bad ones."""
+        if not value:
+            return
+        if _parse_hhmmss(value) is not None:
+            self._time = value
+        else:
+            self._metric("parse_error")
+
+    def _gga(self, fields):
+        self._metric("gga")
+        if len(fields) < 6:
+            self._metric("parse_error")
+            return
+        self._set_time(fields[0])
+        self._lat = _to_e5(fields[1], fields[2] if len(fields) > 2 else "", 90)
+        self._lon = _to_e5(fields[3], fields[4] if len(fields) > 4 else "", 180)
+        quality = _to_int(fields[5])
+        self._quality = quality if quality is not None else 0
+        if len(fields) > 6:
+            satellites = _to_int(fields[6])
+            self._satellites = satellites if satellites is not None else self._satellites
+        if len(fields) > 7:
+            hdop = _to_float(fields[7])
+            if hdop is not None:
+                self._hdop = hdop
+        self._rebuild()
+
+    def _rmc(self, fields):
+        self._metric("rmc")
+        if len(fields) < 3:
+            self._metric("parse_error")
+            return
+        self._set_time(fields[0])
+        self._status = fields[1] if len(fields) > 1 else None
+        self._lat = _to_e5(fields[2], fields[3] if len(fields) > 3 else "", 90)
+        self._lon = _to_e5(fields[4], fields[5] if len(fields) > 5 else "", 180)
+        if len(fields) > 7 and fields[7]:
+            course = _to_float(fields[7])
+            if course is not None and 0.0 <= course < 360.0:
+                self._heading = int(round(course * 100)) % 36000
+        if len(fields) > 8 and fields[8]:
+            parsed = _parse_ddmmyy(fields[8])
+            if parsed is not None:
+                self._date = parsed
+            else:
+                self._metric("parse_error")
+        self._rebuild()
+
+    def _zda(self, fields):
+        self._metric("zda")
+        if len(fields) < 4:
+            self._metric("parse_error")
+            return
+        self._set_time(fields[0])
+        day = _to_int(fields[1])
+        month = _to_int(fields[2])
+        year = _to_int(fields[3])
+        if (
+            year is not None
+            and 2000 <= year <= 2099
+            and month is not None
+            and 1 <= month <= 12
+            and day is not None
+            and 1 <= day <= 31
+        ):
+            self._date = (year, month, day)
+        else:
+            self._metric("parse_error")
+        self._rebuild()
