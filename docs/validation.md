@@ -727,9 +727,13 @@ historical. The dependency-free invariant holds (`pyproject.toml`
 - Hardware validation (authorised 5 dBm bursts, three Heltec WiFi LoRa 32 V4.3):
   a receive-only init gate (`RADIO_INIT_OK`, LBT noise floors calibrated) on all
   three boards, then a three-node authenticated exchange delivering and
-  verifying **6/6** v2 frames with zero CRC or verify failures (`sent=3
-  unique=2 verified=2 failed=0 crc_err=0` per board). The firmware README and
-  ADR 0011 record the bench profile and reproduction steps.
+  verifying **6/6** v2 frames with zero verify failures (`sent=3 unique=2
+  verified=2 failed=0` per board). A same-day adversarial review found the
+  bearer's CRC-drop check tested an attribute the driver never sets, so this
+  run's `crc_err=0` was a dead counter rather than evidence; after the fix a
+  hardware re-run's functional counter dropped one corrupt packet on each of two
+  boards while delivery stayed 6/6. The firmware README and ADR 0011 record the
+  bench profile and reproduction steps.
 - Commits `7c7bed0`, `1515c14`, `b1df493`, `88661be`, `a1cb48a` were pushed to
   `origin/main` on 19 December 2026 after maintainer instruction.
 

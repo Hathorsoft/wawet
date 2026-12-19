@@ -58,8 +58,13 @@ dull broadcast byte link (`send`/`poll`) on the authorised bench profile
 (868.3 MHz, SF8/BW125, CR4-5, 5 dBm conducted cap), with listen-before-talk
 gating every transmit and bounded random backoff. `test_lora_bearer.py` is its
 on-device harness. Validated 19 December 2026 on all three Heltec boards: a
-three-node authenticated exchange delivered and verified 6/6 v2 frames with zero
-CRC errors and zero verify failures. A04's broader device integration (GNSS,
+three-node authenticated exchange delivered and verified 6/6 v2 frames with
+zero verify failures. A same-day adversarial review then fixed two bearer
+defects — a CRC-drop check that tested an attribute the driver never sets (so
+the first run's `crc_err=0` was a dead counter, not evidence) and an unenforced
+TX-power cap — and a post-fix hardware re-run kept delivery at 6/6 while the
+functional CRC counter dropped one corrupt packet on each of two boards.
+A04's broader device integration (GNSS,
 tactile UI, power, BLE) and field discovery/latency/airtime measurement remain
 ahead.
 

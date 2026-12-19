@@ -42,8 +42,12 @@ envelope (`wawet_sec.py`); the bearer adds no crypto of its own.
 RoadEvent with a shared public bench key, broadcasts the 86-byte v2 frame 3×
 (LBT-gated, after a random initial offset), and verifies every distinct peer
 frame it hears. Validated 19 December 2026 on all three boards — a three-node
-authenticated exchange delivered and verified **6/6** frames with zero CRC
-errors and zero verify failures.
+authenticated exchange delivered and verified **6/6** unique frames with zero
+verify failures. A same-day adversarial review found the CRC-drop check tested
+an attribute the driver never sets (`valid_crc` instead of `crc_error`), so the
+first run's `crc_err=0` was a dead counter, not evidence of a clean channel;
+after the fix a re-run's functional counter dropped one corrupt packet on each
+of two boards while delivery stayed 6/6.
 
 ## Device constraint discovered
 
@@ -66,7 +70,9 @@ Custom bearer (all three boards, started roughly together):
 
 1. `mpremote connect /dev/ttyACM<n> fs cp wawet_lora.py test_lora_bearer.py :`
 2. Run `test_lora_bearer.py` on each board; each should report
-   `verified=2 failed=0` (its two peers), with `crc_err=0`.
+   `verified=2 failed=0` (its two peers). `crc_err` counts corrupt packets
+   correctly dropped and may be non-zero on a noisy bench — the v2 HMAC, not
+   this counter, is the delivery proof.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,
