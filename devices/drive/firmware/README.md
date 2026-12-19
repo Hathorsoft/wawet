@@ -5,8 +5,9 @@ Heltec/ESP32-S3: the v1 road-event envelope (`wawet_proto.py`), the v2
 authenticated envelope (`wawet_sec.py`), a **custom LoRa bearer**
 (`wawet_lora.py`) that replaces muReticulum/RNS for the MVP, and the **Drive app
 core** (`wawet_app.py`) that ties them into the board-side event loop. This is
-device-side groundwork and a scaffold, **not** complete Drive firmware: GNSS,
-user interface, power management and BLE are still ahead (A04).
+device-side groundwork and a scaffold, **not** complete Drive firmware: the
+GPS/NMEA receive core is pre-built (below), but GNSS integration, user
+interface, power management and BLE are still ahead (A04).
 
 ## Validation status (19 December 2026)
 
@@ -78,8 +79,40 @@ Validated 19 December 2026:
   bearer (`RADIO_UP`, 10 polls, `INTEGRATION_SMOKE_OK`) with no crash; live
   frame reception needs a transmitter and is covered by the bearer exchange.
 
-This is a scaffold: GNSS, tactile UI, power and BLE integration are still ahead
-(A04), and the location/time source is an unsettled product decision (card 06).
+This is a scaffold: GNSS integration, tactile UI, power and BLE are still ahead
+(A04); the location/time source is decided (ADR 0012 — onboard GNSS, module
+ordered) with the receive core pre-built below.
+
+## GPS/NMEA receive core (pre-built; module arrives ~22 December)
+
+`wawet_gps.py` is a dependency-free NMEA-0183 receive core for the card 06
+location spike: it parses GGA/RMC/ZDA from any talker (GP/GN/GL/BD/QZ),
+verifies checksums, converts coordinates to the repo's e5 convention, computes
+UTC epoch seconds with pure integer arithmetic, and exposes a `GpsFix` that
+duck-types `wawet_app.Fix`. `GpsFix.fresh` is the D03 gate in NMEA terms —
+RMC status 'A' plus coordinates plus a time; without it a report is withheld,
+and the parser never invents a position or time. The module is pure Python
+(no board imports), host-tested under CPython and run unchanged on the board.
+
+`test_gps_spike.py` is the receive-only on-device bench harness: UART on the
+V4 GNSS pins (board RX GPIO38 <- module TX, 9600 8N1 default), VGNSS_Ctrl
+(GPIO34) driven high as a best-effort power enable, GPIO39 never written. It
+observes for 45 s (covers vendor cold-start TTFF), prints sentence stats, the
+fix, and recent raw sentences, and completes with `DEVICE_TEST_EXIT 0` — a
+dry run with nothing connected is expected and harmless. No RF is emitted and
+nothing is flashed, so it needs no authorisation.
+
+Status (19 December 2026): host-tested — `tests/test_wawet_gps_host.py`
+(29 tests: checksums, GGA/RMC/ZDA, coordinate signs, D03 gating, epoch maths
+vs a `datetime` oracle, split/garbage/overflow robustness) — all green under
+the repo gate. On-device dry run passed the same day on Wawet-7288
+(`DEVICE_TEST_EXIT 0`: UART up on GPIO38, VGNSS_Ctrl driven, 45 s window,
+`seen=0` as expected with no module fitted). Real-module evidence (TTFF, fix
+validity, accuracy, sentence mix) comes when the maintainer's Lobamop L76K
+four-pack arrives (~22 December; ordered 19 December — see
+`docs/research/gnss-module-candidates.md` and ADR 0012). App-core integration
+(a `LocationProvider` adapter over `NmeaParser`) is deliberately deferred
+until the module is physically validated.
 
 ## Device constraint discovered
 
@@ -111,6 +144,13 @@ Drive app core (one board, no radio):
 1. `mpremote connect /dev/ttyACM<n> fs cp wawet_app.py wawet_proto.py wawet_sec.py test_app_core.py :`
 2. `mpremote connect /dev/ttyACM<n> exec "import test_app_core"` — expect 12/12
    PASS and `DEVICE_TEST_EXIT 0`.
+
+GPS/NMEA spike (one board, receive-only — no RF, not a flash):
+
+1. `mpremote connect /dev/ttyACM<n> fs cp wawet_gps.py test_gps_spike.py :`
+2. `mpremote connect /dev/ttyACM<n> exec "import test_gps_spike"` — expect
+   `GPS_SPIKE_START`, stats, `GPS_SPIKE_DONE` and `DEVICE_TEST_EXIT 0`. With
+   no module fitted, `seen=0` (or UART noise) is the expected dry run.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,
