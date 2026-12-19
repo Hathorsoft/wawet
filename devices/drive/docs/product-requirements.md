@@ -59,9 +59,14 @@ service guarantees, autonomous driving decisions or manufacturing certification.
 
 ## Unsettled choices
 
-GNSS vs phone location, host processor needed beside RNode, power connector/
-adapter, parked power budget, enclosure materials and temperature range are
-open. See [open questions](open-questions.md), [concepts](hardware-concepts.md),
+Location/time source is decided: an onboard GNSS module supplies both time and
+location (maintainer decision, 19 December 2026). Its purchase stays on hold
+under the no-spend-until-viable rule, so bench work keeps the injected
+location/clock seams with the NoLocation default (reports withheld, D03) and
+demos with fixed test positions until the module arrives. Still open: host
+processor needed beside RNode, power connector/adapter, parked power budget,
+enclosure materials and temperature range. See
+[open questions](open-questions.md), [concepts](hardware-concepts.md),
 [feature matrix](feature-matrix.csv), [BLE design](ble-gatt.md) and
 [human factors](human-factors.md). Verify stale-fix and unauthenticated-event
 handling before vehicle trials, not after component selection.

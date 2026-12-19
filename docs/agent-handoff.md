@@ -70,7 +70,10 @@ Accepted: monorepo, Python foundation, application/transport separation,
 simple-edge responsibility principle and original-work licence scope.
 Experimental: Reticulum product suitability and fixed compact encoding.
 Proposed/unresolved: hardware parts/host, production transport/security,
-GNSS choice, BLE command bodies/pairing and commercial radio profile.
+BLE command bodies/pairing and commercial radio profile. Decided 19 December
+2026: the location/time source is an onboard GNSS module (purchase on hold
+under the no-spend rule) and MVP key provisioning uses pre-provisioned bench
+keys (BLE pairing deferred).
 
 Read [ADRs](architecture/adr/README.md) for rationale. A changed decision needs
 evidence and an ADR update, not an unsupported assumption. The full product
@@ -477,9 +480,9 @@ each received frame against the pinned-key registry over the v2 envelope
 (rejecting unverified frames outright), applies the ingest guards modelled on
 the host `Vehicle` pipeline (rate limit, expiry, future, duplicate/id-conflict,
 capacity), and reports by signing a v1 `RoadEvent` from the location seam +
-clock. The location source (GNSS vs phone, card 06) is an agnostic
-`LocationProvider` seam; the `NoLocation` default withholds reports when there
-is no fresh fix (D03).
+clock. The location source is an agnostic `LocationProvider` seam (onboard
+GNSS per the card 06 decision); the `NoLocation` default withholds reports
+when there is no fresh fix (D03).
 
 - Host: `tests/test_wawet_app_host.py` (24 tests); on-device: `test_app_core.py`
   passes 12/12 on Wawet-7288 (`DEVICE_TEST_EXIT 0`); a receive-only integration
