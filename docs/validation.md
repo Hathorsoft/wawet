@@ -711,3 +711,30 @@ links, Ruff lint/format (21 files) and strict mypy (eight configured source file
 `git diff --check` passed. External links/anchors and hosted Python 3.12/3.13 runs
 are not established by these checks. Task 04 and 03 remain physically blocked;
 G01 remains HOLD. The user explicitly requested committing and pushing this plan.
+
+## Custom LoRa transport and board bearer validation — 19 December 2026
+
+New validation for the MVP transport replacement; earlier entries above are
+historical. The dependency-free invariant holds (`pyproject.toml`
+`dependencies = []`); Reticulum remains an optional runtime import only.
+
+- Host side: `PYTHON=<venv>/bin/python ./scripts/check` passed **126 tests**,
+  local Markdown links, Ruff lint/format and strict mypy (11 source files).
+  `tests/test_lora_transport.py` adds 9 tests including an AST guard that
+  `wawet.lora_transport` imports neither `rns` nor `reticulum`.
+- Desk validation: a three-board simulated broadcast exchange verified 6/6
+  frames and rejected tampered, unpinned-key and short frames before any RF.
+- Hardware validation (authorised 5 dBm bursts, three Heltec WiFi LoRa 32 V4.3):
+  a receive-only init gate (`RADIO_INIT_OK`, LBT noise floors calibrated) on all
+  three boards, then a three-node authenticated exchange delivering and
+  verifying **6/6** v2 frames with zero CRC or verify failures (`sent=3
+  unique=2 verified=2 failed=0 crc_err=0` per board). The firmware README and
+  ADR 0011 record the bench profile and reproduction steps.
+- Commits `7c7bed0`, `1515c14`, `b1df493`, `88661be`, `a1cb48a` were pushed to
+  `origin/main` on 19 December 2026 after maintainer instruction.
+
+The bearer moves opaque authenticated bytes only; authenticity, key pinning and
+replay protection stay in the v2 envelope, with no second crypto path and no
+Reticulum runtime dependency. Field discovery/latency/airtime measurement
+(A05/G02) and the remaining A04 device features (GNSS, UI, power, BLE) are still
+ahead; no gate was flipped and no card was marked complete by this work alone.

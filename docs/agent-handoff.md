@@ -1,6 +1,6 @@
 # Agent handoff
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package.
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package. The MVP transport is now a custom dependency-free LoRa broadcast stack (ADR 0011): a host transport plus a board-side SX1262 bearer with no muReticulum/RNS, bench-validated 6/6 authenticated frames across three Heltecs on 19 December 2026 (commits 1515c14, b1df493, 88661be, a1cb48a, pushed 19 December 2026); the A04 protocol/auth MicroPython port (7c7bed0) is likewise pushed.
 
 Snapshot: **4 October 2026**, after initial foundation implementation and local
 validation. This file is sufficient to understand the work without the founding
@@ -50,6 +50,8 @@ user/agent may have committed or published subsequently.
 | [geo.py](../packages/wawet/geo.py) | `Position`, spherical distance/bearing and approximate relevance; not lanes or map matching |
 | [vehicle.py](../packages/wawet/vehicle.py) | `Vehicle.report`, delivery validation/retention and `alerts`; local `Identity` is not an RNS key |
 | [transport.py](../packages/wawet/transport.py) | `EventTransport.subscribe/send/close`, callback and `Delivery` metadata |
+| [lora_transport.py](../packages/wawet/lora_transport.py) | Custom dull LoRa broadcast transport; the MVP bearer (ADR 0011), no RNS |
+| [rns_adapter.py](../packages/wawet/rns_adapter.py) | Optional Reticulum adapter at the `EventTransport` seam (ADR 0010); not the MVP path |
 | [simulation.py](../packages/wawet/simulation.py) | Manual clock, named endpoints, contact links, bounded deterministic delayed delivery |
 | [demo.py](../packages/wawet/demo.py) | Reproducible three-vehicle CLI demonstration |
 | [tests](../tests) | Protocol vectors, bounds, application lifecycle, link loss, rate/capacity and geometry regression tests |
@@ -95,10 +97,13 @@ brief is represented in [vision](vision.md), [Drive requirements](../devices/dri
 A hardware-validated MicroPython port of the wire protocol and authenticated
 envelope exists at [Drive firmware](../devices/drive/firmware/README.md) —
 bit-exact with the CPython reference on three Heltec boards (A04 groundwork; the
-device build lacks `hmac`, so HMAC-SHA256 is done per RFC 2104). Complete drive
-firmware (radio bearer, GNSS, UI, power), mobile frontend, custom CAD/PCB/
-enclosure, signed update path, production BLE protocol, manufacturing
-qualification or certification still do not exist.
+device build lacks `hmac`, so HMAC-SHA256 is done per RFC 2104). The custom LoRa
+MVP bearer now also exists on-device: `wawet_lora.py` drives the SX1262 directly
+with no muReticulum/RNS and was bench-validated 6/6 authenticated frames across
+three Heltecs (ADR 0011, 19 December 2026). Complete drive firmware beyond the
+bearer (GNSS, UI, power, BLE pairing), mobile frontend, custom CAD/PCB/enclosure,
+signed update path, manufacturing qualification or certification still do not
+exist.
 No real radio or vehicle experiment was performed. Read [adversarial review](architecture/adversarial-review.md),
 [threat model](security/threat-model.md), [privacy](security/privacy.md),
 [UK regulation](research/uk-regulatory.md) and
@@ -434,3 +439,29 @@ results are expected. Results were noted on Trello card 04 (read-back verified).
 No card was marked complete, no gate was flipped, G01 remains HOLD, and commits
 5cba3fa and df571c0 are local awaiting the maintainer push (background-triggered
 turns cannot push).
+
+## Custom LoRa replacement complete — 19 December 2026
+
+The MVP transport no longer relies on Reticulum/muReticulum. A custom,
+dependency-free LoRa broadcast stack replaces Reticulum's role for the MVP and
+reuses the authenticated v1/v2 envelope without adding a second crypto path.
+
+- Host side: `packages/wawet/lora_transport.py` — a dull broadcast byte link
+  behind the `EventTransport` seam, with `SimulatedRadioLink` for tests and 9
+  tests including an AST guard that the module imports neither `rns` nor
+  `reticulum`; commit `1515c14`, ADR 0011 `b1df493`.
+- Board side: `devices/drive/firmware/wawet_lora.py` drives the SX1262 directly
+  through the on-board `lora-sx126x` driver (no muReticulum/RNS/LXMF), gating
+  every transmit with listen-before-talk on the authorised 5 dBm bench cap;
+  `test_lora_bearer.py` is the on-device harness; commit `88661be`.
+- Hardware validation (authorised 5 dBm bursts): a receive-only init gate on all
+  three Heltecs, then a three-node authenticated exchange delivering and
+  verifying 6/6 v2 frames with zero CRC or verify failures; ADR 0011 + register
+  updated `a1cb48a`.
+- All five commits (`7c7bed0`, `1515c14`, `b1df493`, `88661be`, `a1cb48a`) were
+  pushed to `origin/main` on 19 December 2026 after maintainer instruction; the
+  gate is green at 126 tests.
+
+A04 remains open: GNSS, tactile UI, power management and BLE pairing are still
+ahead, plus field discovery/latency/airtime measurement (A05/G02). No gate was
+flipped and no card was marked complete by this transport work alone.

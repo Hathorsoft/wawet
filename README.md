@@ -12,10 +12,13 @@ hardware will not be mandatory: compatible implementations and commercial
 forks are permitted under the applicable licences. Basic communication must
 remain useful without Hathorsoft servers or a recurring fee.
 
-Reticulum is the proposed network foundation. LoRa/RNode is an important early
-radio candidate; IP, Wi-Fi HaLow and future bearers can coexist. The shipped
-simulator has no Reticulum dependency. Upstream RNS licensing is a material
-open question; see [LICENSING.md](LICENSING.md).
+The MVP uses a custom dependency-free LoRa broadcast transport
+([ADR 0011](docs/architecture/adr/0011-custom-lora-transport.md)) on Heltec
+boards, with no Reticulum/muReticulum runtime dependency. Reticulum remains an
+optional research path; LoRa/RNode, IP, Wi-Fi HaLow and future bearers can
+coexist. The shipped simulator and the custom transport carry no Reticulum
+dependency. Upstream RNS licensing is a material open question; see
+[LICENSING.md](LICENSING.md).
 
 ## Run something now
 
@@ -67,9 +70,9 @@ mappings are provisional.
 
 | Area | Purpose |
 | --- | --- |
-| `packages/wawet` | Protocol, geography, vehicles, transport boundary and simulation |
+| `packages/wawet` | Protocol, geography, vehicles, transport boundary, custom LoRa transport and simulation |
 | `protocol` | Language-independent specification and canonical examples |
-| `devices` | Drive product research; Pocket, Relay and Gateway definitions |
+| `devices` | Drive product research and MicroPython firmware (custom LoRa bearer); Pocket, Relay and Gateway definitions |
 | `docs` | Architecture, ADRs, research, security, business and community |
 | `tests` | Protocol and application behaviour tests |
 | `tools` / `scripts` | Contributor checks and optional RNS experiment |

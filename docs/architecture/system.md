@@ -1,12 +1,15 @@
 # System architecture
 
-Status: foundation decisions accepted; radio/product architecture experimental.
+Status: foundation decisions accepted; custom LoRa MVP transport implemented and
+bench-validated (ADR 0011); radio/product architecture remains experimental.
 
 ```mermaid
 flowchart TB
     App[Road reporting / future applications] --> Domain[RoadEvent + validation + relevance]
     Domain --> Boundary[EventTransport]
     Boundary --> Sim[SimulatedTransport]
+    Boundary --> Custom[Custom LoRa transport ADR 0011]
+    Custom -. dull broadcast .-> SXBear[Heltec SX1262 bearer]
     Boundary --> Adapter[Reticulum application adapter]
     Adapter -. backend seam .-> RNS[Reticulum networking]
     RNS --> Radio[RNode / LoRa interface]
@@ -47,13 +50,23 @@ boundary. `Delivery` supplies receive time, medium and a conservative
 truth. The vehicle clock is authoritative for expiry; delivery timestamps are
 informational. Adapters must marshal callbacks onto one application thread.
 
-The production adapter (`wawet.rns_adapter`) implements this boundary over an
+The Reticulum adapter (`wawet.rns_adapter`) implements this boundary over an
 injected packet backend: callbacks are marshalled onto one dispatcher thread
 through a bounded inbox, send failures are retained in a bounded retry queue and
 re-sent byte-identically (preserving creation time and expiry), and close is
-bounded and idempotent. Reticulum is not imported by the package; the pinned
-spike wiring plugs into the seam ([ADR 0010](adr/0010-production-transport-adapter.md)),
-and the bearer itself is still planned.
+bounded and idempotent. Reticulum is not imported by the package
+([ADR 0010](adr/0010-production-transport-adapter.md)).
+
+The MVP bearer is now a custom dependency-free LoRa transport
+(`wawet.lora_transport`, [ADR 0011](adr/0011-custom-lora-transport.md)): a dull
+broadcast byte link that replaces Reticulum's role for the MVP and reuses the
+authenticated v1/v2 envelope without adding a second crypto path. On-device,
+`devices/drive/firmware/wawet_lora.py` drives the SX1262 directly through the
+board's `lora-sx126x` driver (no muReticulum/RNS), with listen-before-talk
+gating and a 5 dBm bench power cap. Bench-validated 19 December 2026: 6/6
+authenticated frames delivered and verified across three Heltec boards, zero CRC
+or verify failures. Reticulum remains an optional research path; the adapter is
+retained for the pinned spike and any optional integration.
 
 The simulator schedules integer-second deliveries in deterministic order.
 Named links model contact; a link must exist at send and delivery. It uses no
@@ -62,6 +75,10 @@ vehicle's `Position` between clock advances to model motion. Applications can
 be exercised through another transport without importing simulation code.
 
 ## Planned network path
+
+The MVP now uses the custom dull broadcast LoRa transport (ADR 0011) instead of
+a Reticulum stack; the gateway/RNS path below remains a deferred research option
+for later expansion, not an MVP prerequisite.
 
 Host a real RNS stack on a gateway first. Evaluate direct peer delivery and
 identity-based routed delivery separately. Discovery overhead, peer contact

@@ -1,6 +1,8 @@
 # 0010 — Production transport adapter
 
-Status: Accepted; RNS bearer wiring pending A04 hardware integration
+Status: Accepted; superseded as the MVP bearer by ADR 0011 (custom LoRa
+transport). The adapter is retained for the pinned RNS spike and any optional
+integration.
 Date: 18 December 2026
 
 ## Context
