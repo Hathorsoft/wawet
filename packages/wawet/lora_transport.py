@@ -7,9 +7,9 @@ does not use, so this module replaces it with the simplest thing that works:
 a broadcast link with no addressing, no routing and no connection setup,
 carrying opaque bytes.
 
-Authenticity, replay and flood protection stay where they belong -- in the
-authenticated v1/v2 envelope (``wawet.protocol`` / ``wawet.security``) -- so
-this module never interprets the payload beyond a size bound. The radio is
+Authenticity and key pinning stay in the authenticated v1/v2 envelope, and
+replay/flood protection in the host-ingest guards (``wawet.security``); this
+module never interprets the payload beyond a size bound. The radio is
 injected as a ``RadioLink``, so the same transport drives a real SX1262 on the
 Drive boards or the in-memory ``SimulatedRadioLink`` used by the tests and the
 desktop simulator. The bench radio profile (868.3 MHz, SF8/BW125, 5 dBm cap)
@@ -106,7 +106,7 @@ class CustomLoraTransport:
         link: RadioLink,
         *,
         clock: Callable[[], int] | None = None,
-        max_payload: int = 512,
+        max_payload: int = 255,  # SX1262 bearer MTU; fail early, not at the radio
     ) -> None:
         if type(max_payload) is not int or max_payload < 1:
             raise ValueError("max_payload must be a positive integer")
