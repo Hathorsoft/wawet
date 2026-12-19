@@ -2,10 +2,11 @@
 
 Hardware-validated MicroPython building blocks for the Wawet Drive on the
 Heltec/ESP32-S3: the v1 road-event envelope (`wawet_proto.py`), the v2
-authenticated envelope (`wawet_sec.py`), and a **custom LoRa bearer**
-(`wawet_lora.py`) that replaces muReticulum/RNS for the MVP. This is device-side
-groundwork, **not** complete Drive firmware: GNSS, user interface and power
-management are still ahead (A04).
+authenticated envelope (`wawet_sec.py`), a **custom LoRa bearer**
+(`wawet_lora.py`) that replaces muReticulum/RNS for the MVP, and the **Drive app
+core** (`wawet_app.py`) that ties them into the board-side event loop. This is
+device-side groundwork and a scaffold, **not** complete Drive firmware: GNSS,
+user interface, power management and BLE are still ahead (A04).
 
 ## Validation status (19 December 2026)
 
@@ -49,6 +50,37 @@ first run's `crc_err=0` was a dead counter, not evidence of a clean channel;
 after the fix a re-run's functional counter dropped one corrupt packet on each
 of two boards while delivery stayed 6/6.
 
+## Drive app core (scaffold)
+
+`wawet_app.py` ties the building blocks into the board-side event loop: it
+pulls frames from the bearer (`poll()`), verifies each against the pinned-key
+registry over the v2 envelope (unverified frames are rejected outright), applies
+the ingest guards modelled on the host `Vehicle` pipeline (rate limit, expiry,
+future-dated, duplicate/id-conflict, capacity), and reports by signing a v1
+`RoadEvent` from the location seam + clock. The bearer is a pull interface, so
+the app is a poll loop rather than the host transport's subscribe/push model.
+
+Hardware still blocked behind A04 prerequisites sits behind injected seams so
+the core stays host-testable: the location source (GNSS vs phone, card 06) is an
+agnostic `LocationProvider` whose `NoLocation` default withholds reports when
+there is no fresh fix (D03); tactile UI, power and BLE (cards 10, 11, 16) are
+documented future seams, not pre-committed.
+
+Validated 19 December 2026:
+
+- **Host**: `tests/test_wawet_app_host.py` (16 tests) exercises every guard, the
+  v2 reject path, D03 withholding, report round-trip, poll loop and close under
+  CPython.
+- **On-device**: `test_app_core.py` re-runs the same guards against a stub
+  bearer on a Heltec (no radio) — **12/12 PASS** on Wawet-7288
+  (`DEVICE_TEST_EXIT 0`).
+- **Integration**: a receive-only smoke wired `DriveApp` to the real SX1262
+  bearer (`RADIO_UP`, 10 polls, `INTEGRATION_SMOKE_OK`) with no crash; live
+  frame reception needs a transmitter and is covered by the bearer exchange.
+
+This is a scaffold: GNSS, tactile UI, power and BLE integration are still ahead
+(A04), and the location/time source is an unsettled product decision (card 06).
+
 ## Device constraint discovered
 
 The board's MicroPython build **ships no `hmac` module**. HMAC-SHA256 is
@@ -73,6 +105,12 @@ Custom bearer (all three boards, started roughly together):
    `verified=2 failed=0` (its two peers). `crc_err` counts corrupt packets
    correctly dropped and may be non-zero on a noisy bench — the v2 HMAC, not
    this counter, is the delivery proof.
+
+Drive app core (one board, no radio):
+
+1. `mpremote connect /dev/ttyACM<n> fs cp wawet_app.py wawet_proto.py wawet_sec.py test_app_core.py :`
+2. `mpremote connect /dev/ttyACM<n> exec "import test_app_core"` — expect 12/12
+   PASS and `DEVICE_TEST_EXIT 0`.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,

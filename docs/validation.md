@@ -742,3 +742,32 @@ replay protection stay in the v2 envelope, with no second crypto path and no
 Reticulum runtime dependency. Field discovery/latency/airtime measurement
 (A05/G02) and the remaining A04 device features (GNSS, UI, power, BLE) are still
 ahead; no gate was flipped and no card was marked complete by this work alone.
+
+## Drive app core scaffold and on-device validation — 19 December 2026
+
+New validation for the A04 Drive app core scaffold; the bearer entry above is
+the most recent prior record. The dependency-free invariant holds
+(`pyproject.toml` `dependencies = []`).
+
+- Host side: `tests/test_wawet_app_host.py` adds **16 tests** covering the app
+  core's ingest guards (rate limit, expiry, future, duplicate/id-conflict,
+  capacity), the v2 authenticated-envelope reject path, D03 report withholding,
+  report round-trip, poll loop and close. The full gate `./scripts/check` passed
+  **152 tests**, local Markdown links, Ruff lint/format and mypy (strict on the
+  11 application files; the lenient firmware profile on 8).
+- On-device: `devices/drive/firmware/test_app_core.py` re-runs the same guards
+  against a stub bearer on a Heltec (no radio). **12/12 PASS** on Wawet-7288
+  (`DEVICE_TEST_EXIT 0`), confirming the guards behave identically under
+  MicroPython to CPython.
+- Integration: a receive-only bench smoke wired `DriveApp` to the real
+  `wawet_lora.SX1262Radio` bearer on Wawet-7288 — `RADIO_UP`, 10 polls,
+  `INTEGRATION_SMOKE_OK`, no crash. Live frame reception is not exercised here
+  (it needs a transmitter); the bearer's send/receive path is proven by the 6/6
+  three-node exchange recorded above.
+- Commits `7ece972` (app core scaffold) and `0af1faa` (on-device test) are
+  local; not pushed pending maintainer instruction.
+
+The app core is a scaffold, not complete Drive firmware: the location/time
+source (GNSS vs phone, card 06), tactile UI, power and BLE integration remain
+ahead, and host-to-board wire interop is still untested. No gate was flipped and
+no card was marked complete by this work alone.
