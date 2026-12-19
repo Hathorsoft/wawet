@@ -103,7 +103,7 @@ with no muReticulum/RNS and was bench-validated 6/6 authenticated frames across
 three Heltecs (ADR 0011, 19 December 2026). A Drive app core scaffold
 (`wawet_app.py`) now ties that bearer into a board-side event loop (v2
 verification, the host-style ingest guards and D03 location withholding) and
-passed 12/12 on-device (local commits, pending push). Complete drive firmware
+passed 12/12 on-device (commits pushed; post-review hardening and on-device evidence committed on top). Complete drive firmware
 beyond that scaffold (GNSS, UI, power, BLE pairing), mobile frontend, custom
 CAD/PCB/enclosure, signed update path, manufacturing qualification or
 certification still do not exist.
@@ -481,12 +481,15 @@ clock. The location source (GNSS vs phone, card 06) is an agnostic
 `LocationProvider` seam; the `NoLocation` default withholds reports when there
 is no fresh fix (D03).
 
-- Host: `tests/test_wawet_app_host.py` (16 tests); on-device: `test_app_core.py`
+- Host: `tests/test_wawet_app_host.py` (24 tests); on-device: `test_app_core.py`
   passes 12/12 on Wawet-7288 (`DEVICE_TEST_EXIT 0`); a receive-only integration
   smoke wired `DriveApp` to the real SX1262 bearer (`INTEGRATION_SMOKE_OK`, no
-  crash). Full gate green at 152 tests.
-- Commits `7ece972` (scaffold), `0af1faa` (on-device test) and `e70bc91` (docs)
-  are local, pending push; the firmware README and validation.md are updated.
+  crash). Full gate green at 160 tests.
+- Commits `7ece972` (scaffold), `0af1faa` (on-device test) and docs `e70bc91`/
+  `10b7aa2` are pushed to `origin/main`; post-review hardening (robustness
+  fixes, an inert-after-`close()` contract, guard-boundary tests) and the raw
+  on-device transcripts (`devices/drive/firmware/evidence/`) are committed on
+  top.
 
 A04 remains open: the scaffold is partial, with GNSS/time, tactile UI, power and
 BLE integration still ahead, and host-to-board wire interop untested. No gate

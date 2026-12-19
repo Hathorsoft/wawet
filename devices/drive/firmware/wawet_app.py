@@ -135,8 +135,10 @@ class DriveApp:
 
         Returns the verified ``RoadEvent`` or None. Mirrors ``Vehicle.receive``
         in packages/wawet/vehicle.py, but authenticity is enforced here via the
-        v2 envelope rather than a delivery flag.
+        v2 envelope rather than a delivery flag. Inert once the app is closed.
         """
+        if self._closed:
+            return None
         now = self.clock()
         if now - self._window_start >= self.window_seconds:
             self._window_start, self._window_count = now, 0
@@ -180,7 +182,7 @@ class DriveApp:
         with invented coordinates. Returns the sent ``RoadEvent`` or None.
         """
         if self._closed:
-            raise RuntimeError("app is closed")
+            return None
         fix = self.location.fix()
         if fix is None or not fix.fresh:
             self._metric("report_withheld_no_fix")
@@ -228,6 +230,12 @@ class DriveApp:
         return steps
 
     def close(self):
+        """Finalise the app: close the bearer and clear the store.
+
+        After close the app is inert: ``step``/``ingest``/``report`` return
+        None, ``run`` does nothing and ``alerts`` returns [], so a closed app
+        can neither mutate state nor transmit.
+        """
         if self._closed:
             return
         self._closed = True

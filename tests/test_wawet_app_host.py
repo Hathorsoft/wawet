@@ -282,6 +282,45 @@ class DriveAppTest(unittest.TestCase):
         self.assertEqual(app.metrics.get("report_withheld_invalid_fix"), 1)
         self.assertEqual(len(app.radio.sent), 0)
 
+    # --- guard boundaries + post-close contract ---
+
+    def test_rate_limit_window_rolls_over(self):
+        app = self._make_app(receive_limit=2, window_seconds=10)
+        app.ingest(self._frame(self._eid(1)))
+        app.ingest(self._frame(self._eid(2)))
+        self.assertIsNone(app.ingest(self._frame(self._eid(3))))  # over the limit
+        self.assertEqual(app.metrics.get("rate_limited"), 1)
+        self.clock.now += 10  # window rolls over
+        self.assertIsNotNone(app.ingest(self._frame(self._eid(4))))
+        self.assertEqual(app.metrics.get("received"), 3)
+
+    def test_alerts_returns_stored_oldest_first(self):
+        self.app.ingest(self._frame(self._eid(1)))
+        self.app.ingest(self._frame(self._eid(2)))
+        alerts = self.app.alerts()
+        self.assertEqual([event.event_id for event in alerts], [self._eid(1), self._eid(2)])
+
+    def test_future_boundary_is_accepted(self):
+        # The future guard is strict (>), so created_at == now + max_future passes.
+        app = self._make_app(max_future_seconds=30)
+        frame = self._frame(self._eid(1), created=self.clock.now + 30)
+        self.assertIsNotNone(app.ingest(frame))
+
+    def test_expiry_boundary_is_dropped(self):
+        # expired() is now >= expires_at, so now == expires_at is already expired.
+        frame = self._frame(self._eid(1), created=self.clock.now - 900, ttl=900)
+        self.assertIsNone(self.app.ingest(frame))
+        self.assertEqual(self.app.metrics.get("expired"), 1)
+
+    def test_operations_are_inert_after_close(self):
+        app = self._make_app(location=FixLocation(self.app_mod.Fix(5150000, 0, 9000, fresh=True)))
+        app.close()
+        self.assertIsNone(app.report())  # would send with a fresh fix; closed -> inert
+        self.assertEqual(len(app.radio.sent), 0)
+        self.assertIsNone(app.ingest(self._frame(self._eid(1))))  # must not refill
+        self.assertEqual(len(app.events), 0)
+        self.assertIsNone(app.step())
+
 
 if __name__ == "__main__":
     unittest.main()
