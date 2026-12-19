@@ -27,6 +27,15 @@ if measured performance justifies cost. Never extrapolate a last-known fix as
 current location without explicit validity and confidence. Simulator location
 is exact; production uncertainty requires additional protocol/design work.
 
+**GNSS module candidate study (19 December 2026):** a bounded desk study
+shortlists three module classes for this concept's onboard-GNSS direction
+([ADR 0012](../../../docs/architecture/adr/0012-gnss-time-location.md)):
+Heltec's vendor-matched L76K accessory (USD 8.00 listed), ATGM336H-5N-31-class
+breakouts (~GBP 8.48 Amazon UK listed) and the u-blox MIA-M10Q SiP (25 mW
+tracking, bare package, inconsistent distributor stock). No part selected;
+purchase gated; all figures vendor-stated or listing data, not measured Wawet
+results. See [GNSS module candidates](../../../docs/research/gnss-module-candidates.md).
+
 ## Power alternatives
 
 | Choice | Cost / install | Main experiment / risk |

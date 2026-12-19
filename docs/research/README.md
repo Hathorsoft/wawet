@@ -21,6 +21,7 @@ a module listing, a video or a simulation.
 | [Amateur radio](amateur-radio.md) | Optional track; encrypted consumer carriage not approved |
 | [Phone speech](phone-speech.md) | Platform APIs exist; offline language/device tests needed |
 | [Prior art](prior-art.md) | Task 18 desk review complete; eight-system evidence register and pinned Waycast unit-test reproduction; physical claims unverified, no imported code |
+| [GNSS modules](gnss-module-candidates.md) | Candidate desk study complete 19 Dec 2026; no part selected; purchase gated |
 
 Each experiment should record hypothesis, source revisions, physical setup,
 configuration, measurement method, raw observations, limitations and next gate.
@@ -63,3 +64,10 @@ Task 04 follow-up — 5 October 2026: the [bench workload driver](../../tools/ho
 implements the documented synthetic recipe. Software preparation is complete;
 physical acceptance and G01 HOLD remain unchanged. See the bench runbook for
 measurement commands, phase alignment and remaining equipment requirements.
+
+[GNSS module candidates](gnss-module-candidates.md) — 19 December 2026: bounded
+desk study for the onboard-GNSS direction ([ADR 0012](../architecture/adr/0012-gnss-time-location.md)).
+Three candidate classes compared against vendor-stated specifications and 19
+December listings; no part selected; purchase remains gated under the no-spend
+rule. No measurements were taken; TTFF, current and accuracy figures are
+vendor-stated or listing data, not Wawet results.
