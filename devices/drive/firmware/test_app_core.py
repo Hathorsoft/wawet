@@ -2,7 +2,7 @@
 
 Runs the app core's ingest/auth/guard logic against a stub bearer on a
 Heltec/ESP32-S3 via mpremote; needs no radio and no muReticulum. Mirrors the
-host tests (tests/test_wawet_app_host.py) so the same guards are proven on the
+host tests (tests/test_wawet_app_host.py) so the core guards are proven on the
 MicroPython target: signed frames accepted, tampered/expired/future rejected,
 duplicates counted, and D03 reports withheld without a fresh fix.
 """

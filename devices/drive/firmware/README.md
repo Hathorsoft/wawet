@@ -68,10 +68,10 @@ documented future seams, not pre-committed.
 
 Validated 19 December 2026:
 
-- **Host**: `tests/test_wawet_app_host.py` (16 tests) exercises every guard, the
+- **Host**: `tests/test_wawet_app_host.py` (19 tests) exercises every guard, the
   v2 reject path, D03 withholding, report round-trip, poll loop and close under
   CPython.
-- **On-device**: `test_app_core.py` re-runs the same guards against a stub
+- **On-device**: `test_app_core.py` re-runs the core guards against a stub
   bearer on a Heltec (no radio) — **12/12 PASS** on Wawet-7288
   (`DEVICE_TEST_EXIT 0`).
 - **Integration**: a receive-only smoke wired `DriveApp` to the real SX1262

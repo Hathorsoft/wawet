@@ -84,8 +84,10 @@ class DriveApp:
         window_seconds=60,
         max_future_seconds=30,
     ):
-        if capacity < 1 or receive_limit < 1 or window_seconds < 1:
-            raise ValueError("positive capacity, receive limit and window required")
+        if capacity < 1 or receive_limit < 1 or window_seconds < 1 or max_future_seconds < 0:
+            raise ValueError(
+                "positive capacity/receive_limit/window and non-negative max_future_seconds"
+            )
         self.radio = radio
         self.registry = registry
         self.key = key
@@ -114,11 +116,16 @@ class DriveApp:
     def step(self):
         """Pull one frame off the bearer and ingest it.
 
-        Returns the ingested ``RoadEvent`` or None (no frame, or rejected).
+        Returns the ingested ``RoadEvent`` or None (no frame, rejected, or a
+        transient bearer fault - the poll loop stays alive and counts it).
         """
         if self._closed:
             return None
-        frame = self.radio.poll()
+        try:
+            frame = self.radio.poll()
+        except Exception:  # transient bearer fault: count it, keep the loop alive
+            self._metric("poll_error")
+            return None
         if frame is None:
             return None
         return self.ingest(frame)
@@ -178,16 +185,21 @@ class DriveApp:
         if fix is None or not fix.fresh:
             self._metric("report_withheld_no_fix")
             return None
-        event = RoadEvent(
-            urandom(16) if event_id is None else event_id,
-            category,
-            fix.latitude_e5,
-            fix.longitude_e5,
-            fix.heading_cdeg,
-            self.clock(),
-            ttl,
-            radius,
-        )
+        try:
+            event = RoadEvent(
+                urandom(16) if event_id is None else event_id,
+                category,
+                fix.latitude_e5,
+                fix.longitude_e5,
+                fix.heading_cdeg,
+                self.clock(),
+                ttl,
+                radius,
+            )
+        except ProtocolError:
+            # Out-of-range fix: treat as no usable fix (D03) - withhold, never send.
+            self._metric("report_withheld_invalid_fix")
+            return None
         signed = sign_event(event, self.key)
         self.radio.send(encode_signed(signed))
         self._metric("sent")

@@ -55,6 +55,28 @@ class FakeRadio:
         self.closed = True
 
 
+class FaultyRadio:
+    """Bearer whose first ``poll()`` raises a transient fault, then serves frames."""
+
+    def __init__(self, frames, faults=1):
+        self._frames = list(frames)
+        self._faults = faults
+        self.sent = []
+        self.closed = False
+
+    def poll(self):
+        if self._faults > 0:
+            self._faults -= 1
+            raise RuntimeError("transient bearer fault")
+        return self._frames.pop(0) if self._frames else None
+
+    def send(self, payload):
+        self.sent.append(bytes(payload))
+
+    def close(self):
+        self.closed = True
+
+
 class FixLocation:
     """Location seam stub returning a canned fix."""
 
@@ -237,6 +259,28 @@ class DriveAppTest(unittest.TestCase):
         self.assertEqual(len(self.app.events), 0)
         self.app.close()  # must not raise
         self.assertTrue(self.radio.closed)
+
+    # --- post-review robustness ---
+
+    def test_negative_max_future_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self._make_app(max_future_seconds=-1)
+
+    def test_poll_fault_does_not_kill_run_loop(self):
+        radio = FaultyRadio([self._frame(self._eid(1))], faults=1)
+        app = self._make_app(radio=radio)
+        steps = app.run(max_steps=3)  # fault, frame, idle - the loop must survive
+        self.assertEqual(steps, 3)
+        self.assertEqual(app.metrics.get("poll_error"), 1)
+        self.assertEqual(app.metrics.get("received"), 1)
+
+    def test_report_with_invalid_fix_is_withheld(self):
+        # Out-of-range latitude (|lat_e5| > 9000000): the app must withhold
+        # (D03), not let ProtocolError escape to the caller.
+        app = self._make_app(location=FixLocation(self.app_mod.Fix(99999999, 0, 9000, fresh=True)))
+        self.assertIsNone(app.report())
+        self.assertEqual(app.metrics.get("report_withheld_invalid_fix"), 1)
+        self.assertEqual(len(app.radio.sent), 0)
 
 
 if __name__ == "__main__":
