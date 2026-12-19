@@ -5,6 +5,7 @@ frame (">2sB16sBiiHIHH"), same magic/version, same validation. RoadEvent is a
 plain class because MicroPython has no dataclasses. Validated on-device against
 the CPython reference vectors embedded in test_device_auth.py.
 """
+
 import struct
 
 MAGIC = b"\xa7\xe1"
@@ -29,12 +30,27 @@ class RoadEvent:
     """A v1 road event (plain class; MicroPython has no dataclasses)."""
 
     __slots__ = (
-        "event_id", "category", "latitude_e5", "longitude_e5",
-        "heading_cdeg", "created_at", "ttl_seconds", "radius_m",
+        "event_id",
+        "category",
+        "latitude_e5",
+        "longitude_e5",
+        "heading_cdeg",
+        "created_at",
+        "ttl_seconds",
+        "radius_m",
     )
 
-    def __init__(self, event_id, category, latitude_e5, longitude_e5,
-                 heading_cdeg, created_at, ttl_seconds=900, radius_m=5000):
+    def __init__(
+        self,
+        event_id,
+        category,
+        latitude_e5,
+        longitude_e5,
+        heading_cdeg,
+        created_at,
+        ttl_seconds=900,
+        radius_m=5000,
+    ):
         if type(event_id) is not bytes or len(event_id) != 16 or not any(event_id):
             raise ProtocolError("event ID must be 16 nonzero-in-aggregate bytes")
         _integer(category, 1, 255, "category")
@@ -81,8 +97,9 @@ def encode(event):
 def decode(payload):
     if type(payload) is not bytes or len(payload) != FRAME_SIZE:
         raise ProtocolError("expected exactly %d bytes" % FRAME_SIZE)
-    (magic, version, identifier, category, lat, lon, heading,
-     created, ttl, radius) = struct.unpack(FRAME_FMT, payload)
+    (magic, version, identifier, category, lat, lon, heading, created, ttl, radius) = struct.unpack(
+        FRAME_FMT, payload
+    )
     if magic != MAGIC:
         raise ProtocolError("invalid magic")
     if version != VERSION:

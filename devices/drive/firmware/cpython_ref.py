@@ -5,6 +5,7 @@ test and prints identical VECTORS lines, so the two outputs can be diffed
 externally. Uses the repo's real wawet.protocol / wawet.security (CPython),
 which the MicroPython port claims to match bit-for-bit.
 """
+
 import os
 import sys
 
@@ -16,7 +17,7 @@ _REPO_PACKAGES = os.path.join(
 sys.path.insert(0, _REPO_PACKAGES)
 
 from wawet.protocol import RoadEvent, encode
-from wawet.security import KeyPair, sign_event, encode_signed
+from wawet.security import KeyPair, encode_signed, sign_event
 
 
 def main():

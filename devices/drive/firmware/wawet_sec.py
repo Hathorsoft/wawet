@@ -6,6 +6,7 @@ classes because MicroPython has no dataclasses. Envelope + KeyRegistry only; the
 ingest-side abuse guards (Replay/Flood/Corroboration) are desktop reference
 concerns and are intentionally not ported to the device.
 """
+
 import hashlib
 from os import urandom
 
@@ -32,6 +33,7 @@ TAG_SIZE = 32
 try:
     from hmac import compare_digest as _compare_digest
 except ImportError:
+
     def _compare_digest(a, b):
         if len(a) != len(b):
             return False
@@ -64,7 +66,7 @@ def _hmac_sha256(key, message):
     opad = bytearray(block)
     for i in range(block):
         ipad[i] = key[i] ^ 0x36
-        opad[i] = key[i] ^ 0x5c
+        opad[i] = key[i] ^ 0x5C
     inner = hashlib.sha256(bytes(ipad) + message).digest()
     return hashlib.sha256(bytes(opad) + inner).digest()
 
@@ -129,7 +131,7 @@ def decode_signed(payload):
         raise ProtocolError("unsupported version 2 version")
     key_id = payload[V2_KEY_ID_OFFSET:V2_BODY_OFFSET]
     body = payload[V2_BODY_OFFSET:V2_SIG_OFFSET]
-    signature = payload[V2_SIG_OFFSET:V2_SIG_OFFSET + V2_SIG_LEN]
+    signature = payload[V2_SIG_OFFSET : V2_SIG_OFFSET + V2_SIG_LEN]
     event = decode(MAGIC + bytes([VERSION]) + body)
     return SignedEvent(event, key_id, signature)
 

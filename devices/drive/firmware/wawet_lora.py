@@ -14,11 +14,12 @@ is gated on a live-RSSI listen-before-talk probe with bounded random backoff,
 because the SX1262 is half-duplex and would otherwise transmit blind into an
 ongoing transmission.
 """
+
 import os
 import time
 
-from machine import SPI, Pin
 from lora import SX1262
+from machine import SPI, Pin
 
 # Bench radio profile — matches the authorised campaign config exactly.
 # ``output_power`` is dBm conducted; 5 is the conservative cap (the stock
@@ -107,13 +108,8 @@ class SX1262Radio:
                 % (power, MAX_OUTPUT_POWER_DBM)
             )
         freq = cfg.get("freq_khz", BENCH_CFG["freq_khz"])
-        if not isinstance(freq, (int, float)) or not (
-            FREQ_MIN_KHZ <= freq <= FREQ_MAX_KHZ
-        ):
-            raise RadioError(
-                "freq_khz %r is outside the authorised 868.0-868.6 MHz band"
-                % (freq,)
-            )
+        if not isinstance(freq, (int, float)) or not (FREQ_MIN_KHZ <= freq <= FREQ_MAX_KHZ):
+            raise RadioError("freq_khz %r is outside the authorised 868.0-868.6 MHz band" % (freq,))
 
     # --- initialisation ---
 

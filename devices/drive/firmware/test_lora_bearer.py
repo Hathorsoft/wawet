@@ -14,21 +14,21 @@ concern (see the security threat model). Run once per board, roughly together:
 
     mpremote connect /dev/ttyACM<n> run test_lora_bearer.py
 """
+
 import os
 import time
 
 import machine
-
+from wawet_lora import RadioError, SX1262Radio
 from wawet_proto import RoadEvent
 from wawet_sec import (
     KeyPair,
     KeyRegistry,
-    sign_event,
-    encode_signed,
     decode_signed,
+    encode_signed,
+    sign_event,
     signature_valid,
 )
-from wawet_lora import SX1262Radio, RadioError
 
 V2_MAGIC = b"\xa7\xe2"
 V2_SIZE = 86
@@ -58,7 +58,13 @@ def make_event(uid):
     event_id = (uid + b"\x00" * 16)[:16]
     return RoadEvent(
         event_id,
-        1, 5220000, 90000, 0, 1000, 900, 5000,
+        1,
+        5220000,
+        90000,
+        0,
+        1000,
+        900,
+        5000,
     )
 
 
@@ -69,7 +75,7 @@ def drain(radio, my_event_id, seen, registry, stats):
         return False
     if len(data) != V2_SIZE or data[:2] != V2_MAGIC:
         return False  # noise or a non-v2 frame; ignore
-    eid = data[EVENT_ID_OFFSET:EVENT_ID_OFFSET + EVENT_ID_LEN]
+    eid = data[EVENT_ID_OFFSET : EVENT_ID_OFFSET + EVENT_ID_LEN]
     if eid == my_event_id or eid in seen:
         return False
     seen.add(eid)
@@ -138,13 +144,16 @@ def main():
             time.sleep_ms(POLL_SLEEP_MS)
 
     radio.close()
-    print("RESULT", label,
-          "sent=" + str(radio.sent),
-          "unique=" + str(stats["unique"]),
-          "verified=" + str(stats["verified"]),
-          "failed=" + str(stats["failed"]),
-          "crc_err=" + str(radio.crc_errors),
-          "lbt=" + str(radio.lbt_waits) + "/" + str(radio.lbt_forced))
+    print(
+        "RESULT",
+        label,
+        "sent=" + str(radio.sent),
+        "unique=" + str(stats["unique"]),
+        "verified=" + str(stats["verified"]),
+        "failed=" + str(stats["failed"]),
+        "crc_err=" + str(radio.crc_errors),
+        "lbt=" + str(radio.lbt_waits) + "/" + str(radio.lbt_forced),
+    )
     # Success for bring-up: at least one peer frame verified, none failed.
     return 0 if (stats["verified"] >= 1 and stats["failed"] == 0) else 1
 

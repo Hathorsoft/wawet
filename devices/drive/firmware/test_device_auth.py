@@ -5,13 +5,14 @@ can be diffed against the CPython reference output, then runs self-contained
 security checks (tamper / unpinned / rotation / retirement / malformed). Run on
 a Heltec/ESP32-S3 via mpremote; needs no muReticulum and no radio.
 """
-from wawet_proto import RoadEvent, encode, decode, ProtocolError
+
+from wawet_proto import ProtocolError, RoadEvent, decode, encode
 from wawet_sec import (
     KeyPair,
     KeyRegistry,
-    sign_event,
-    encode_signed,
     decode_signed,
+    encode_signed,
+    sign_event,
     signature_valid,
 )
 
