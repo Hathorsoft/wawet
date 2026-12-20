@@ -1,10 +1,14 @@
 # Drive BLE pairing & ownership — design options
 
-Status: **DRAFT — design options for maintainer reaction, not a decision.**
-Per [open questions](open-questions.md), the chosen direction is recorded in an
-ADR rather than treated as solved. Grounded in product requirement **D07** (and
-D02/D09/D10/D13), the [BLE GATT design](ble-gatt.md), and the existing
-authenticated envelope (`devices/drive/firmware/wawet_sec.py`).
+Status: **Decision made 20 December 2026 — Option A (physical-confirmation BLE
+pairing on the symmetric envelope), no QR.** Recorded in ADR 0013
+(`docs/architecture/adr/0013-ble-pairing-ownership.md`); the options below are
+retained as design history and rationale, not as open questions.
+
+Grounded in product requirement **D07** (and D02/D09/D10/D13), the [BLE GATT
+design](ble-gatt.md), and the existing authenticated envelope
+(`devices/drive/firmware/wawet_sec.py`). Per [open questions](open-questions.md),
+the decision is recorded in the ADR rather than treated as solved here.
 
 ## What D07 requires
 
