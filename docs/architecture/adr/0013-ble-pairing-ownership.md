@@ -1,6 +1,6 @@
 # 0013 — BLE pairing and ownership by physical confirmation
 
-Status: Accepted (direction); implementation and bench pairing proof open
+Status: Accepted (direction); BLE pairing flow bench-proven 20 Dec 2026; physical button wiring and MITM validation open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -21,6 +21,14 @@ HMAC-SHA256 with a `KeyRegistry` pinning `key_id -> secret` (bounded, with
 board-to-board and phone-as-central (command op `0x01` -> result op `0x80`). An
 authenticated control transport exists; the ownership/provisioning model was
 deferred and is what this ADR resolves.
+
+**FACT (bench, 20 December 2026):** the BLE pairing flow is proven board-to-board
+with `test_ble_pairing_periph.py` / `test_ble_pairing_central.py`: a central
+(phone role) sends the 48-byte owner credential as a fragmented write the
+peripheral reassembles, pins the key into the `KeyRegistry`, and opens it as the
+active session (result status `0x00`). The proof simulated the button
+(`open_window` at startup); the physical GPIO button and adversarial MITM
+testing remain.
 
 **FACT (MVP decision, 19 December 2026):** Drives use pre-provisioned bench
 keys; BLE-native pairing was deferred to this decision.
@@ -53,9 +61,11 @@ envelope on 20 December 2026:
   phone you want); reconnection defaults to the last-active phone.
 
 This ADR records the direction. The pure-Python policy core
-(`wawet_pairing.py`: pairing window, key provisioning, session policy) is now
-implemented and host-tested; BLE/GPIO hardware wiring and the bench pairing proof
-remain future work. Design exploration and trade-offs are in
+(`wawet_pairing.py`: pairing window, key provisioning, session policy) is
+implemented and host-tested, and the BLE pairing flow is bench-proven
+board-to-board (`test_ble_pairing_periph.py` / `test_ble_pairing_central.py`,
+fragmented credential transfer). Physical GPIO button wiring and adversarial MITM
+validation remain future work. Design exploration and trade-offs are in
 `devices/drive/docs/pairing-ownership.md`.
 
 ## Alternatives
@@ -85,9 +95,11 @@ reset stay deliberate physical actions.
 
 ## Revisit gate
 
-If bench pairing proof shows the physical-confirmation window is vulnerable, or
-the MITM claim cannot be earned by testing, revisit: QR out-of-band returns
-despite the no-QR preference, or asymmetric identity if public verification
-becomes required. If multi-phone management under symmetric keys proves
-burdensome, revisit asymmetric identity. Card 16's "prove pairing + control"
-stays open until pairing is implemented and bench-proven.
+The BLE pairing flow is bench-proven; the physical-confirmation window itself is
+not yet (the proof simulated the button). If wiring the physical button shows the
+window is vulnerable, or the MITM claim cannot be earned by adversarial testing,
+revisit: QR out-of-band returns despite the no-QR preference, or asymmetric
+identity if public verification becomes required. If multi-phone management under
+symmetric keys proves burdensome, revisit asymmetric identity. Card 16's "prove
+pairing + control" is met for the BLE flow; physical-button confirmation stays
+open as hardware work.

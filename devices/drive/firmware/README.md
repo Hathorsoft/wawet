@@ -140,17 +140,23 @@ phones may be paired to one Drive but only one is active at a time. A deliberate
 button press opens a short pairing window (`open_window`/`pairing_open`); a phone
 pairs inside it (`pair`) and its owner key is pinned into the `wawet_sec`
 `KeyRegistry`; `connect` makes a paired phone the single active session (a second
-paired phone takes over — the proposed handover default); `last_active` is the
+paired phone takes over — the confirmed handover default); `last_active` is the
 reconnect default; `unpair` retires the key. MITM resistance comes from physical
-presence plus the button, not BLE "Just Works", and is a design target until
-bench-proven.
+presence plus the button, not BLE "Just Works"; the BLE pairing flow is now
+bench-proven, but the claim still needs the physical button plus adversarial
+testing to be earned.
 
 The module imports nothing board-specific (registry + clock injected), so it is
 host-testable exactly like the app core: `tests/test_wawet_pairing.py` (24 tests)
 covers the window, provisioning, handover, last-active default and unpair/retire.
-The button and BLE GATT service are hardware seams wired in later (the maintainer
-confirmed the deliberate button press *is* the confirmation — no stationary/motion
-check is needed); nothing here touches the radio and no on-device harness exists yet.
+The button and BLE GATT service are hardware seams (the maintainer confirmed the
+deliberate button press *is* the confirmation — no stationary/motion check is
+needed). On-device bench harnesses now exist and the BLE pairing flow is proven
+board-to-board: `test_ble_pairing_periph.py` (Drive role) and
+`test_ble_pairing_central.py` (phone role) exchange the 48-byte owner credential
+as a fragmented write the peripheral reassembles, then pin the key and open the
+active session (20 Dec 2026). The harness opens the window programmatically; the
+physical GPIO button is the next wiring step.
 
 ## Device constraint discovered
 
