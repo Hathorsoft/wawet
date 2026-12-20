@@ -36,10 +36,13 @@ The maintainer chose physical-confirmation BLE pairing on the existing symmetric
 envelope on 20 December 2026:
 
 - **Pairing requires a deliberate physical button action** on the Drive (opening
-  a short pairing window while stationary). A phone pairs inside the window and
-  its owner key is pinned into the Drive's `KeyRegistry`. MITM resistance comes
-  from physical presence plus the deliberate button, **not** from BLE "Just
-  Works", and is a design target until bench-proven.
+  a short pairing window). A phone pairs inside the window and its owner key is
+  pinned into the Drive's `KeyRegistry`. MITM resistance comes from physical
+  presence plus the deliberate button, **not** from BLE "Just Works", and is a
+  design target until bench-proven. The maintainer confirmed (20 Dec 2026) that
+  the button press *is* the confirmation — "the button is enough" — so no
+  separate stationary/motion check is needed (this refines `ble-gatt.md`'s
+  "while stationary" guidance).
 - **No QR and no NFC** out-of-band credential (maintainer: "Let's not do
   QRs"). No manufacturing provisioning step.
 - **Symmetric keys are kept** — no crypto change. Asymmetric device identity is
@@ -49,9 +52,10 @@ envelope on 20 December 2026:
   that connects becomes active; selection is phone-side (use the app on the
   phone you want); reconnection defaults to the last-active phone.
 
-This ADR records the direction only. The pairing window, key provisioning,
-session policy and bench pairing proof are future work; no pairing code lands
-here. Design exploration and trade-offs are in
+This ADR records the direction. The pure-Python policy core
+(`wawet_pairing.py`: pairing window, key provisioning, session policy) is now
+implemented and host-tested; BLE/GPIO hardware wiring and the bench pairing proof
+remain future work. Design exploration and trade-offs are in
 `devices/drive/docs/pairing-ownership.md`.
 
 ## Alternatives
@@ -73,10 +77,9 @@ testing**, not assumed — short physical window, button-bound pairing, phone-si
 confirm, plus the D07 permission-denial and disconnect tests. Under symmetric
 keys each paired phone holds a shared secret; adding/removing phones pins or
 retires registry entries, and key-id hygiene must ensure pairing creates no
-globally linkable identity (D09). Handover policy is a **proposed default**: a
+globally linkable identity (D09). Handover policy is **confirmed** (maintainer, 20 Dec 2026): a
 newly connected paired phone takes over as active (previous dropped, not
-queued), consistent with "last connected default"; the maintainer to confirm
-against "reject a second phone while one is active". Reset/transfer button UX,
+queued), consistent with "last connected default". Reset/transfer button UX,
 lost-owner recovery (D10) and privacy key rotation remain open. Ownership and
 reset stay deliberate physical actions.
 

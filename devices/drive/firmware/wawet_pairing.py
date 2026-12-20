@@ -12,14 +12,16 @@ bench-proven (see the ADR 0013 revisit gate).
 This is the pure policy core: it imports nothing board-specific and takes the
 trust anchor (``registry``) and ``clock`` injected, so it is host-testable
 (``tests/test_wawet_pairing.py``) exactly like ``wawet_app``'s app core. The
-button, the BLE GATT service and the "while stationary" check are hardware
-seams wired in later; nothing here touches the radio.
+button and the BLE GATT service are hardware seams wired in later (the maintainer
+confirmed the deliberate button press *is* the confirmation - no stationary/motion
+check is needed); nothing here touches the radio.
 
 Session policy owned here:
 * ``open_window`` / ``pairing_open`` - the button-gated pairing window.
 * ``pair`` - provision an owner key, only while the window is open.
 * ``connect`` - a paired phone becomes the single active session; a second
-  paired phone taking over is the proposed handover default (previous dropped).
+  paired phone taking over is the handover default, confirmed by the maintainer
+  (previous dropped).
 * ``last_active`` - the reconnect default.
 * ``unpair`` - drop a phone and retire its registry key.
 """

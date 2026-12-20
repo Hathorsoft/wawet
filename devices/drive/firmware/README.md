@@ -148,8 +148,9 @@ bench-proven.
 The module imports nothing board-specific (registry + clock injected), so it is
 host-testable exactly like the app core: `tests/test_wawet_pairing.py` (24 tests)
 covers the window, provisioning, handover, last-active default and unpair/retire.
-The button, BLE GATT service and "while stationary" check are hardware seams wired
-in later; nothing here touches the radio and no on-device harness exists yet.
+The button and BLE GATT service are hardware seams wired in later (the maintainer
+confirmed the deliberate button press *is* the confirmation — no stationary/motion
+check is needed); nothing here touches the radio and no on-device harness exists yet.
 
 ## Device constraint discovered
 
