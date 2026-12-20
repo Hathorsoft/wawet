@@ -127,9 +127,29 @@ deliberately deferred until the module is physically validated.
 stubs, not deployed firmware. A Drive peripheral stub and a central stub ran on
 two Heltecs and exchanged a framed command/result — advertise, scan, connect,
 discover, write-with-response and notify — on 19 December 2026, proving the BLE
-control-channel mechanics with no phone and no `aioble`. BLE pairing and
-integration into the app remain ahead (A04; ownership/pairing is D07 work). See
-`devices/drive/docs/ble-gatt.md` for the GATT design and the bench verdict.
+control-channel mechanics with no phone and no `aioble`. The pairing/session
+policy core now exists (`wawet_pairing.py`, ADR 0013, below); BLE hardware and
+app integration remain ahead (A04). See `devices/drive/docs/ble-gatt.md` for the
+GATT design and the bench verdict.
+
+## BLE pairing & ownership core (ADR 0013)
+
+`wawet_pairing.py` is the pure-Python pairing/session policy core for D07
+(ADR 0013, maintainer direction 20 Dec 2026): the car-stereo model where several
+phones may be paired to one Drive but only one is active at a time. A deliberate
+button press opens a short pairing window (`open_window`/`pairing_open`); a phone
+pairs inside it (`pair`) and its owner key is pinned into the `wawet_sec`
+`KeyRegistry`; `connect` makes a paired phone the single active session (a second
+paired phone takes over — the proposed handover default); `last_active` is the
+reconnect default; `unpair` retires the key. MITM resistance comes from physical
+presence plus the button, not BLE "Just Works", and is a design target until
+bench-proven.
+
+The module imports nothing board-specific (registry + clock injected), so it is
+host-testable exactly like the app core: `tests/test_wawet_pairing.py` (24 tests)
+covers the window, provisioning, handover, last-active default and unpair/retire.
+The button, BLE GATT service and "while stationary" check are hardware seams wired
+in later; nothing here touches the radio and no on-device harness exists yet.
 
 ## Device constraint discovered
 
