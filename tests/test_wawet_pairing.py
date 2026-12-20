@@ -403,5 +403,64 @@ class PairingManagerTest(unittest.TestCase):
         self.assertFalse(manager.pairing_open())  # a 0s window is closed immediately
 
 
+class ConfirmationNumberTest(unittest.TestCase):
+    """Numeric-comparison confirmation derivation (ADR 0014, maintainer input)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pair_mod, cls.sec = _load()
+
+    def setUp(self):
+        self.secret = bytes(((i * 31 + 7) % 251) + 1 for i in range(32))
+        self.nonce = bytes(range(8))
+
+    def _domain_number(self, domain, mod):
+        digest = self.sec._tag(self.secret, domain + self.nonce)
+        return int.from_bytes(digest[:4], "big") % mod
+
+    def test_deterministic(self):
+        a = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        b = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        self.assertEqual(a, b)
+
+    def test_in_range(self):
+        n = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        self.assertIsInstance(n, int)
+        self.assertGreaterEqual(n, 0)
+        self.assertLess(n, 10**self.pair_mod.CONFIRM_DIGITS)
+
+    def test_zero_padded_display_width(self):
+        n = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        width = self.pair_mod.CONFIRM_DIGITS
+        self.assertEqual(len(f"{n:0{width}d}"), width)
+
+    def test_changes_with_nonce(self):
+        a = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        b = self.pair_mod.confirmation_number(self.secret, bytes(range(1, 9)))
+        self.assertNotEqual(a, b)
+
+    def test_changes_with_secret(self):
+        other = bytes(((i * 17 + 3) % 251) + 1 for i in range(32))
+        a = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        b = self.pair_mod.confirmation_number(other, self.nonce)
+        self.assertNotEqual(a, b)
+
+    def test_domain_separated_from_pair_and_connect_proofs(self):
+        mod = 10**self.pair_mod.CONFIRM_DIGITS
+        n = self.pair_mod.confirmation_number(self.secret, self.nonce)
+        pair_like = self._domain_number(self.pair_mod.PAIR_DOMAIN, mod)
+        connect_like = self._domain_number(self.pair_mod.CONNECT_DOMAIN, mod)
+        self.assertNotEqual(n, pair_like)
+        self.assertNotEqual(n, connect_like)
+
+    def test_rejects_wrong_sized_secret(self):
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.pair_mod.confirmation_number(b"short", self.nonce)
+
+    def test_rejects_wrong_sized_nonce(self):
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.pair_mod.confirmation_number(self.secret, b"short")
+
+
 if __name__ == "__main__":
     unittest.main()

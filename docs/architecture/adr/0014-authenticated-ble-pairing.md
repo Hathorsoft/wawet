@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review, physical button wiring and numeric-comparison confirmation open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review, physical button wiring and numeric-comparison display integration open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -35,8 +35,9 @@ window-opener, op `0x10`), F-08 (`unpair` was not a durable exclusion — a remo
 phone could re-admit itself), F-09 (rejection codes formed a status oracle).
 
 **FACT (host tests, 20 Dec 2026):** the remediation is pinned by
-`tests/test_wawet_pairing.py` (41 tests), including one regression test per
-remediated finding (F-01/F-02/F-03/F-05/F-08).
+`tests/test_wawet_pairing.py` (49 tests: 41 pinning the remediation, one
+regression test per remediated finding (F-01/F-02/F-03/F-05/F-08), plus 8 for the
+numeric-comparison derivation below).
 
 **FACT (bench, 20 Dec 2026):** the authenticated flow is proven board-to-board.
 Positive: the central reads the window nonce from the Drive, sends the 56-byte
@@ -50,9 +51,13 @@ re-verified.
 **DESIGN INPUT (maintainer, 20 Dec 2026):** numeric-comparison confirmation — the
 Drive (the Heltec board has an onboard SSD1306 OLED) and the phone display the
 same short number derived from the exchange and the owner confirms they match, as
-car stereos do. This is recorded as the intended human-confirmed channel check to
-layer on top of the protocol binding; it is **not yet implemented** and forces one
-hardware decision (whether the production Drive keeps a display).
+car stereos do. This is the intended human-confirmed channel check to layer on top
+of the protocol binding. Its display-independent derivation
+(`confirmation_number`: a domain-separated HMAC over the shared secret and the
+window nonce, reduced to a 6-digit number) is now implemented and host-tested in
+`wawet_pairing`; what remains is the display integration (Drive OLED + phone) and
+flow wiring, which forces one hardware decision (whether the production Drive
+keeps a display).
 
 ## Decision
 
@@ -94,8 +99,11 @@ bench harnesses were updated to match.
   is a production-wiring task.
 - The remote window-opener (op `0x10`) exists **only** in the committed test
   harness and must never reach a production build (F-07).
-- Numeric-comparison confirmation (the maintainer design input above) is future
-  work and requires the Drive display decision.
+- Numeric-comparison confirmation (the maintainer design input above): the
+  derivation (`confirmation_number`) is implemented and host-tested; display
+  integration and flow wiring remain and require the Drive display decision, and
+  its full MITM value requires BLE link-layer encryption (the secret must not be
+  exposed on the air).
 - D09 (persistent linkable `key_id`) remains a pre-release maintainer decision
   (F-06); key-id hygiene / rotation is open.
 
@@ -120,8 +128,9 @@ The button+window now bounds *opportunity* and the authenticated exchange bounds
 *identity*: an in-range attacker without the victim's secret can neither replay a
 captured credential nor overwrite a trusted identity nor claim a session. The MITM
 resistance is stronger but still must be **earned by testing** — the physical
-button is not wired and the numeric-comparison confirmation is not implemented, so
-ADR 0013's "earned not assumed" bar is not yet fully met. No new dependencies and
+button is not wired and the numeric-comparison confirmation is derived but not
+yet wired into the flow (display integration pending), so ADR 0013's "earned not
+assumed" bar is not yet fully met. No new dependencies and
 no crypto change beyond HMAC constructions on the existing envelope. The wire
 protocol changed (56-byte frame, Nonce characteristic, status `0x04`), so
 `ble-gatt.md` and the bench harnesses were updated to match. Key-id hygiene / D09

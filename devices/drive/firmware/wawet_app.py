@@ -18,8 +18,10 @@ real peripherals:
   vs phone-over-BLE) is an unsettled product decision (card 06); the seam is
   deliberately agnostic. ``NoLocation`` is the default: with no fresh fix a
   report is withheld, never invented (requirement D03).
-* Tactile UI, power management and BLE pairing (cards 10, 11, 16) are future
-  seams; their designs are unsettled, so this core does not pre-commit them.
+* Tactile UI and power management (cards 10, 11) are future seams; their designs
+  are unsettled, so this core does not pre-commit them. BLE pairing/ownership
+  (card 16) is no longer unsettled: it has its own authenticated policy core
+  (``wawet_pairing``, ADR 0013/0014), kept separate from this LoRa app core.
 
 On-device authenticity is mandatory: a frame that fails the v2 signature or
 key-pin check is rejected, not stored behind a soft "unauthenticated" flag the

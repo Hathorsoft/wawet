@@ -46,11 +46,34 @@ from wawet_sec import KEY_ID_SIZE, SECRET_SIZE, _compare_digest, _tag
 # never be reused as a connect proof (or vice versa).
 PAIR_DOMAIN = b"wawet.pair.proof/v1\0"
 CONNECT_DOMAIN = b"wawet.connect.proof/v1\0"
+CONFIRM_DOMAIN = b"wawet.pair.confirm/v1\0"
 NONCE_SIZE = 8
+CONFIRM_DIGITS = 6
 
 
 class PairingError(ValueError):
     """A pairing or session operation is not permitted in the current state."""
+
+
+def confirmation_number(secret, nonce):
+    """A short, human-comparable number binding THIS pairing exchange.
+
+    Numeric-comparison confirmation (maintainer design input, 20 Dec 2026, the
+    way car stereos pair): the Drive and the phone each derive this number from
+    the shared owner ``secret`` and the window ``nonce`` and show it; the owner
+    confirms the two displays match. Domain-separated so a pair/connect proof can
+    never be reused here, and bound to the nonce so the number is specific to this
+    window - a captured exchange cannot be confirmed behind the owner's back.
+    Returns an int in ``[0, 10**CONFIRM_DIGITS)``; display it zero-padded to
+    ``CONFIRM_DIGITS`` digits. Its full MITM value depends on the secret staying
+    secret (BLE link-layer encryption keeps it off the air - see ADR 0014).
+    """
+    if type(secret) is not bytes or len(secret) != SECRET_SIZE:
+        raise PairingError("secret must be exactly %d bytes" % SECRET_SIZE)
+    if type(nonce) is not bytes or len(nonce) != NONCE_SIZE:
+        raise PairingError("nonce must be exactly %d bytes" % NONCE_SIZE)
+    digest = _tag(secret, CONFIRM_DOMAIN + nonce)
+    return int.from_bytes(digest[:4], "big") % (10**CONFIRM_DIGITS)
 
 
 class PairingManager:
