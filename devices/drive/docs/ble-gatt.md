@@ -1,6 +1,6 @@
 # Proposed BLE GATT design
 
-Status: Proposed; GATT mechanics bench-proven with a board-to-board stub (19 Dec 2026, see below), but no firmware or mobile implementation yet. This is an application
+Status: Proposed; GATT mechanics bench-proven board-to-board (19 Dec 2026) and phone-as-central (20 Dec 2026, see below), but no production firmware or mobile implementation yet. This is an application
 control channel, not a replacement radio network. Baseline reporting cannot
 require a continuously paired phone. Do not reserve production UUIDs before
 reviewing interoperability and pairing UX.
@@ -104,3 +104,19 @@ id 1 echoed) -> PASS. The stubs are committed as
 `devices/drive/firmware/test_ble_periph.py` and `test_ble_central.py`. This
 proves the control-channel mechanics only; pairing/ownership and the production
 protocol remain future D07 work.
+
+**PHONE-AS-CENTRAL CONTROL PROOF (20 December 2026, Wawet-7288 + OnePlus 6):**
+the control loop is now also proven with a real phone as the BLE central, not
+just board-to-board. A minimal Gradle-free probe APK (BLE scanner + GATT client)
+on a OnePlus 6 (Android 11) scanned, found `Wawet-Drive`
+(D4:05:92:53:72:8A, RSSI -56), connected, discovered the control service +
+Command/Result characteristics, enabled Result notifications (CCCD 0x2902),
+wrote the framed read-config command `0101000100000000` (op 0x01, request id 1),
+and received the correlated result `018000010001000000` (op 0x80, request id 1
+echoed) via both notify and read - PASS; the Drive side corroborated with
+PERIPH_GOT_CMD / PERIPH_SENT_RESULT. The probe is a bench tool kept outside this
+repo until the maintainer decides to track it. Two Android gotchas were
+root-caused and live in the `android-adb-bench` skill: scan results need a
+runtime location grant a shell `pm grant` cannot satisfy on OxygenOS and are
+silently suppressed while the phone is locked; and overlapping GATT writes (CCCD
++ command) are dropped, so operations must be serialized across callbacks.
