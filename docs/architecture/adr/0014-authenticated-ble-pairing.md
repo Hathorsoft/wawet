@@ -1,0 +1,137 @@
+# 0014 — Authenticated BLE pairing exchange
+
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review, physical button wiring and numeric-comparison confirmation open
+Date: 20 December 2026
+
+## Context and evidence
+
+ADR 0013 established physical-confirmation BLE pairing (button-gated window,
+car-stereo session model, symmetric keys, no QR). An independent adversarial
+review of the first implementation (20 December 2026, fresh context,
+hostile-outsider posture) returned **fail_closed** with one critical and two high
+findings against the pairing/session-ownership flow:
+
+- **F-01 (critical) — in-window identity takeover.** `pair()` treated
+  re-provisioning an existing `key_id` as legitimate and `KeyRegistry.pin`
+  silently overwrote the secret. Because `key_id` is public (cleartext in every
+  signed v2 frame), any in-range central during *any* open window could overwrite
+  any trusted phone's secret and take its active session, locking the victim out.
+  The button premise ("the button is enough") was not earned against an in-range
+  attacker.
+- **F-02 (high) — static replayable credential.** The 48-byte pair credential
+  (key_id + secret) had no freshness binding and travelled cleartext; a captured
+  credential replayed in a later window re-paired.
+- **F-03 (high) — unauthenticated connect.** `connect(key_id)` checked only list
+  membership — no secret, signature or challenge — so any observer who had seen
+  one `key_id` could hijack the active session. Not remotely exploitable in the
+  bench stubs (which never exposed a standalone connect op), but the car-stereo
+  model implies a future reconnect path.
+
+Lower findings: F-04 (a backward clock jump extends an open window — the wall
+clock is phone-settable), F-05 (`pair` accepted all-zero / low-entropy
+credentials), F-06 (D09 persistent linkable identity — a pre-release maintainer
+decision), F-07 (a committed test harness exposed a remote unauthenticated
+window-opener, op `0x10`), F-08 (`unpair` was not a durable exclusion — a removed
+phone could re-admit itself), F-09 (rejection codes formed a status oracle).
+
+**FACT (host tests, 20 Dec 2026):** the remediation is pinned by
+`tests/test_wawet_pairing.py` (41 tests), including one regression test per
+remediated finding (F-01/F-02/F-03/F-05/F-08).
+
+**FACT (bench, 20 Dec 2026):** the authenticated flow is proven board-to-board.
+Positive: the central reads the window nonce from the Drive, sends the 56-byte
+nonce-bound credential, and the peripheral pins the key and activates it
+(`PERIPH_PAIRED … active True`, result status `0x00`). Negative: window-closed
+(`0x01`), prep (`0x00`), **stale-nonce rejection (`0x04`)** and bad-frame (`0x03`)
+all pass (`NEG_DONE all_ok True`). A MicroPython incompatibility surfaced by the
+first hardware run (`bytes.count(int)` in the entropy floor) was fixed and
+re-verified.
+
+**DESIGN INPUT (maintainer, 20 Dec 2026):** numeric-comparison confirmation — the
+Drive (the Heltec board has an onboard SSD1306 OLED) and the phone display the
+same short number derived from the exchange and the owner confirms they match, as
+car stereos do. This is recorded as the intended human-confirmed channel check to
+layer on top of the protocol binding; it is **not yet implemented** and forces one
+hardware decision (whether the production Drive keeps a display).
+
+## Decision
+
+Make the BLE pair exchange **authenticated**, on the existing symmetric envelope
+and with **no new dependencies** — every HMAC/nonce construction rides
+`wawet_sec`'s stdlib crypto:
+
+- **Per-window nonce (freshness).** `open_window()` issues fresh `os.urandom`
+  randomness and the Drive exposes it on a readable Nonce characteristic; a pair
+  frame must carry the current nonce, so a credential captured from an earlier
+  window cannot replay (closes F-02).
+- **Proof-of-old-secret for re-provision.** Re-pairing an existing `key_id`
+  requires `HMAC(old_secret, PAIR_DOMAIN + nonce)`, so an attacker who only knows
+  the public `key_id` cannot hijack a trusted identity (closes F-01). A legitimate
+  owner who still holds the old secret can refresh it.
+- **Authenticated connect.** Claiming the active session requires a Drive-issued
+  single-use challenge answered with `HMAC(secret, CONNECT_DOMAIN + challenge)`;
+  possession of the public `key_id` is not identity, and a captured
+  (challenge, proof) pair cannot replay (closes F-03).
+- **Credential size + entropy floor.** `pair()` rejects wrong-length `key_id` /
+  `secret` and degenerate all-equal-byte secrets (closes F-05).
+- **Durable unpair tombstones.** `unpair()` tombstones the `key_id` and `pair()`
+  refuses a tombstoned id in any later window, so a removed or stolen phone cannot
+  re-admit itself (closes F-08).
+- **Domain separation.** Pairing and connect proofs use distinct domain separators
+  (`wawet.pair.proof/v1`, `wawet.connect.proof/v1`), so a pairing proof can never
+  be reused as a connect proof.
+
+The pair frame body grows from 48 to 56 bytes (key_id + secret + nonce) and a new
+status `0x04` (pair rejected) covers the auth rejections; `ble-gatt.md` and the
+bench harnesses were updated to match.
+
+**Deliberately not done here (recorded, not skipped):**
+
+- The window deadline still uses the injected `clock`; production must inject a
+  **monotonic** source (F-04 is a wiring requirement).
+- BLE link-layer encryption/bonding is not enabled in the stubs; the nonce/proof
+  binding is the current defence against a passive in-range observer. Enabling it
+  is a production-wiring task.
+- The remote window-opener (op `0x10`) exists **only** in the committed test
+  harness and must never reach a production build (F-07).
+- Numeric-comparison confirmation (the maintainer design input above) is future
+  work and requires the Drive display decision.
+- D09 (persistent linkable `key_id`) remains a pre-release maintainer decision
+  (F-06); key-id hygiene / rotation is open.
+
+## Alternatives
+
+- **Ban re-pair outright** (unpair-then-pair only) instead of
+  proof-of-old-secret: simpler and also closes F-01, but it removes the
+  legitimate "refresh my secret" capability and forces a re-added phone to use a
+  new identity. Proof-of-old-secret was chosen because it preserves refresh while
+  still defeating the hijack.
+- **Asymmetric identity (ECC)** would give each phone a verifiable identity
+  without a shared secret, but needs ECC on MicroPython plus a full crypto
+  re-review (deferred by ADR 0013, not required by the single-active-owner model).
+- **QR/NFC out-of-band credential** was rejected by the maintainer (no QR).
+- **Numeric comparison as the primary defence** rather than a layer on top: it
+  needs a Drive display and a human in the loop for every pairing. Kept as the
+  intended confirmation layer, not a replacement for the protocol binding.
+
+## Consequences and limitations
+
+The button+window now bounds *opportunity* and the authenticated exchange bounds
+*identity*: an in-range attacker without the victim's secret can neither replay a
+captured credential nor overwrite a trusted identity nor claim a session. The MITM
+resistance is stronger but still must be **earned by testing** — the physical
+button is not wired and the numeric-comparison confirmation is not implemented, so
+ADR 0013's "earned not assumed" bar is not yet fully met. No new dependencies and
+no crypto change beyond HMAC constructions on the existing envelope. The wire
+protocol changed (56-byte frame, Nonce characteristic, status `0x04`), so
+`ble-gatt.md` and the bench harnesses were updated to match. Key-id hygiene / D09
+linkability and lost-owner recovery (D10) remain open.
+
+## Revisit gate
+
+If the round-2 adversarial re-review of this fix returns fail_closed, or wiring
+the physical button / implementing numeric comparison shows a gap the
+authenticated exchange does not close, revisit: enable BLE bonding/encryption,
+move to asymmetric identity, or make the numeric-comparison confirmation a
+blocking requirement. The D09 key-hygiene decision must be made before any release
+that pairs more than one Drive per phone.

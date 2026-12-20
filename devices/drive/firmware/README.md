@@ -132,35 +132,45 @@ policy core now exists (`wawet_pairing.py`, ADR 0013, below); BLE hardware and
 app integration remain ahead (A04). See `devices/drive/docs/ble-gatt.md` for the
 GATT design and the bench verdict.
 
-## BLE pairing & ownership core (ADR 0013)
+## BLE pairing & ownership core — authenticated (ADR 0013/0014)
 
 `wawet_pairing.py` is the pure-Python pairing/session policy core for D07
-(ADR 0013, maintainer direction 20 Dec 2026): the car-stereo model where several
-phones may be paired to one Drive but only one is active at a time. A deliberate
-button press opens a short pairing window (`open_window`/`pairing_open`); a phone
-pairs inside it (`pair`) and its owner key is pinned into the `wawet_sec`
-`KeyRegistry`; `connect` makes a paired phone the single active session (a second
-paired phone takes over — the confirmed handover default); `last_active` is the
-reconnect default; `unpair` retires the key. MITM resistance comes from physical
-presence plus the button, not BLE "Just Works"; the BLE pairing flow is now
-bench-proven, but the claim still needs the physical button plus adversarial
-testing to be earned.
+(ADR 0013 car-stereo model; ADR 0014 authenticated exchange after the 20 Dec 2026
+adversarial review): several phones may be paired to one Drive but only one is
+active at a time. A deliberate button press opens a short pairing window
+(`open_window`/`pairing_open`) and issues a fresh nonce; a phone pairs inside it
+(`pair`) — its pair frame must carry the current nonce, re-provisioning an existing
+`key_id` requires a proof of the old secret, and the owner key is pinned into the
+`wawet_sec` `KeyRegistry`. `connect` makes a paired phone the single active
+session, but only by answering a Drive-issued single-use challenge with an HMAC
+under the paired secret (a second paired phone takes over — the confirmed handover
+default); `last_active` is the reconnect default; `unpair` retires the key and
+tombstones its `key_id` so it cannot re-admit itself. MITM resistance comes from
+physical presence, the button and this authenticated exchange — not BLE "Just
+Works"; a maintainer-proposed numeric-comparison confirmation (the Heltec OLED and
+the phone show the same number) is future work.
 
 The module imports nothing board-specific (registry + clock injected), so it is
-host-testable exactly like the app core: `tests/test_wawet_pairing.py` (24 tests)
-covers the window, provisioning, handover, last-active default and unpair/retire.
+host-testable exactly like the app core: `tests/test_wawet_pairing.py` (41 tests)
+covers the window, nonce freshness, authenticated pair/connect, handover,
+last-active default, the credential entropy floor, unpair/tombstone, and one
+regression pin per remediated adversarial finding.
+
 The button and BLE GATT service are hardware seams (the maintainer confirmed the
 deliberate button press *is* the confirmation — no stationary/motion check is
-needed). On-device bench harnesses now exist and the BLE pairing flow is proven
-board-to-board: `test_ble_pairing_periph.py` (Drive role) and
-`test_ble_pairing_central.py` (phone role) exchange the 48-byte owner credential
-as a fragmented write the peripheral reassembles, then pin the key and open the
-active session (20 Dec 2026). The harness opens the window programmatically; the
-physical GPIO button is the next wiring step. The three D07 rejection paths are
-proven too: `test_ble_pairing_neg_periph.py` / `test_ble_pairing_neg_central.py`
-show pairing outside the window (`0x01`), pairing with the trusted list full
-(`0x02`) and a malformed short pair frame (`0x03`) are each rejected
-board-to-board (20 Dec 2026, `NEG_DONE all_ok True`).
+needed). The on-device bench harnesses prove the authenticated flow board-to-board:
+`test_ble_pairing_periph.py` (Drive role) and `test_ble_pairing_central.py` (phone
+role) — the central reads the window nonce from the Drive, sends the 56-byte
+nonce-bound credential (key_id + secret + nonce) as a fragmented write the
+peripheral reassembles, then pins the key and opens the active session
+(`PERIPH_PAIRED … active True`, 20 Dec 2026). The harness opens the window
+programmatically; the physical GPIO button is the next wiring step. The rejection
+paths are proven too: `test_ble_pairing_neg_periph.py` /
+`test_ble_pairing_neg_central.py` show pairing outside the window (`0x01`), prep
+(`0x00`), stale-nonce rejection (`0x04`) and a malformed short pair frame (`0x03`)
+each rejected board-to-board (20 Dec 2026, `NEG_DONE all_ok True`). A MicroPython
+incompatibility surfaced by the first hardware run (`bytes.count(int)` in the
+entropy floor) was fixed and re-verified.
 
 ## Device constraint discovered
 

@@ -1,6 +1,6 @@
 # 0013 — BLE pairing and ownership by physical confirmation
 
-Status: Accepted (direction); BLE pairing flow and rejection paths bench-proven 20 Dec 2026; physical button wiring and MITM validation open
+Status: Accepted (direction); pair exchange made authenticated by ADR 0014 after the 20 Dec 2026 adversarial review; physical button wiring and MITM validation open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -105,6 +105,10 @@ reset stay deliberate physical actions.
 
 ## Revisit gate
 
+The 20 Dec 2026 adversarial review triggered this gate and returned
+fail_closed (the button-alone premise was not earned against an in-range
+attacker); the remediation is ADR 0014, which makes the pair exchange
+authenticated (per-window nonce, proof-of-old-secret, authenticated connect).
 The BLE pairing flow and its rejection paths are bench-proven; the
 physical-confirmation window itself is not yet (the proof simulated the button).
 If wiring the physical button shows the window is vulnerable, or the MITM claim

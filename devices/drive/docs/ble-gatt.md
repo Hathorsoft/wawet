@@ -7,7 +7,7 @@ reviewing interoperability and pairing UX.
 
 For prototype interoperability use service
 `5e7c1000-6c7d-4c98-a278-1a7f2d34a001`; characteristic UUIDs replace `1000`
-with `1001`…`1005`. These are project-chosen prototype UUIDs, not Bluetooth SIG
+with `1001`…`1006`. These are project-chosen prototype UUIDs, not Bluetooth SIG
 assigned numbers or a certified profile.
 
 | Suffix | Characteristic | Properties / access | Purpose |
@@ -15,8 +15,9 @@ assigned numbers or a certified profile.
 | 1001 | Capabilities | Read; public non-identifying data | BLE protocol version, device role, supported envelope versions, max message size |
 | 1002 | Command | Write with response; encrypted authenticated pairing | Stationary configuration, consent, fresh phone fix, optional report request |
 | 1003 | Result | Indicate; paired | Correlated command acknowledgement/error, never assume a radio recipient received it |
-| 1004 | Events | Notify; paired opt-in | Bounded received/report stream to phone; no raw movement broadcast |
+| 1004 | Nonce | Read; public (freshness binding, not a secret) | The open pairing window's fresh nonce, read by the phone to bind its pair frame (ADR 0014) |
 | 1005 | Diagnostics | Read/notify; paired explicit opt-in | Aggregate counts and fault state; no stable identity/location by default |
+| 1006 | Events | Notify; paired opt-in | Bounded received/report stream to phone; no raw movement broadcast |
 
 Capabilities is the fixed 8-byte structure: uint8 BLE version (=1), uint8 role
 (1 Drive), uint16 event-version bitset (bit0 v1), uint16 maximum logical message
@@ -73,13 +74,21 @@ existing `lib/lora/` driver, not a host package, so the repo's
 `dependencies = []` invariant is unaffected. Its flash/RAM footprint on the
 board should still be measured before committing to it.
 
-**PAIRING IS THE HARD PART, AND IS DEFERRED FOR MVP:** MicroPython notes
-pairing/bonding is "supported on some ports"; ESP32 support is less certain,
-consistent with the open pairing questions above. The recorded MVP decision
-(card 16, 19 December 2026) uses pre-provisioned bench keys, so command
-authentication rides the existing signed-envelope mechanism (`wawet_sec`) rather
-than BLE-native pairing. BLE pairing/bonding and the authenticated out-of-band
-ownership flow remain future D07 work, off the MVP critical path.
+**PAIRING IS NOW IMPLEMENTED AS AN AUTHENTICATED EXCHANGE (ADR 0013/0014, 20 Dec 2026):**
+the previously deferred BLE pairing flow is now implemented. A button-gated window
+issues a fresh nonce (read from characteristic 1004); the phone's pair frame
+(op `0x02`, 56-byte body = 16-byte key_id + 32-byte secret + 8-byte nonce) is bound
+to that nonce so a captured credential cannot replay; re-provisioning an existing
+`key_id` requires a proof of the old secret (HMAC); and claiming the active session
+requires an authenticated single-use challenge. Rejection statuses on Result: `0x01`
+no window, `0x02` list full, `0x03` bad frame, `0x04` pair rejected (stale nonce /
+missing proof / tombstoned / low entropy). Proven board-to-board (a positive bench
+plus a negative bench including stale-nonce rejection). The physical GPIO button is
+not wired (the benches simulate it via `open_window()`), BLE link-layer
+bonding/encryption is not yet enabled (the nonce/proof binding is the current
+defence), and a maintainer-proposed numeric-comparison confirmation (Drive OLED +
+phone show the same number) is future work. The LoRa command path keeps its
+pre-provisioned MVP bench keys; this is the BLE control-channel ownership flow (D07).
 
 **EMPIRICAL FINDING (corrected, 19 December 2026, Wawet-7288, BLE advertising
 authorised by the maintainer):** the flashed MicroPython build **does** provide
