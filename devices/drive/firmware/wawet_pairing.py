@@ -129,7 +129,7 @@ class PairingManager:
             raise PairingError("key_id must be exactly %d bytes" % KEY_ID_SIZE)
         if type(secret) is not bytes or len(secret) != SECRET_SIZE:
             raise PairingError("secret must be exactly %d bytes" % SECRET_SIZE)
-        if secret.count(secret[0]) == len(secret):
+        if secret == bytes([secret[0]]) * len(secret):
             raise PairingError("secret has insufficient entropy")
 
     def pair(self, key_id, secret, nonce, proof):
