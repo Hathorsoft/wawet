@@ -55,6 +55,34 @@ authenticated envelope (`devices/drive/firmware/wawet_sec.py`).
 6. **D02** -> pairing is for configuration/ownership only; basic reporting never
    requires it.
 
+## Session & device model (maintainer direction, 20 Dec 2026)
+
+**DESIGN INPUT (maintainer):** the car-stereo model. Multiple people can drive
+the same car, so **multiple phones may be paired/trusted**, but **only one is
+active/connected at a time**. The owner can **choose which paired phone is
+active**, and the default is to **reconnect to the last active phone unless told
+otherwise** — like a car stereo that pairs several phones and defaults to the
+last one used.
+
+**How it maps — a session/policy layer on top of the pairing choice, not a new
+crypto model:**
+- **Trusted device list:** the Drive keeps its authorized phones. The existing
+  `KeyRegistry` already holds many keys, so multiple paired phones fit **without
+  a crypto change** (Option A). Option C's public keys would make adding/removing
+  phones cleaner, but that is the heavier path.
+- **Single active session:** a BLE peripheral naturally serves one control
+  connection, so a paired phone that connects **becomes the active one**.
+- **Selection is phone-side:** with no display on the Drive, "choose which
+  device" means *use the app on the phone you want active*; connecting a
+  different paired phone switches the active one.
+- **Last-active default:** reconnection prefers the last active phone (the app
+  auto-reconnects; the Drive accepts any paired phone and defaults to the last).
+
+**PROPOSED session defaults (for confirmation):** a newly connected paired phone
+**takes over** as active (the previous one is dropped, not queued); ownership
+transfer and factory reset stay deliberate physical actions. If you would rather
+*reject* a second phone while one is active, say so.
+
 ## Options
 
 ### Option A — Physical-confirmation BLE pairing (symmetric; extends the proven model)
@@ -157,8 +185,10 @@ heaviest lift and not needed for a single-owner MVP.
 
 ## Open questions for the maintainer
 
-1. **Ownership scope:** single owner per Drive, or multiple owners/phones? (This
-   is the main driver of symmetric-vs-asymmetric.)
+1. ~~**Ownership scope:** single owner per Drive, or multiple owners/phones?~~
+   **ANSWERED (maintainer, 20 Dec 2026):** multiple phones may be paired, but
+   only one is active at a time (car-stereo model — see the session model above).
+   Multiple phones fit the registry under Option A; this does not force Option C.
 2. **MITM bar:** is "physical presence + deliberate button" sufficient, or do you
    want an out-of-band credential (QR) as well?
 3. **Manufacturing:** can production issue and track a unique per-unit
