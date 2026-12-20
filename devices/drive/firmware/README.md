@@ -75,9 +75,10 @@ Validated 19 December 2026:
 - **On-device**: `test_app_core.py` re-runs the core guards against a stub
   bearer on a Heltec (no radio) — **12/12 PASS** on Wawet-7288
   (`DEVICE_TEST_EXIT 0`).
-- **Integration**: a receive-only smoke wired `DriveApp` to the real SX1262
-  bearer (`RADIO_UP`, 10 polls, `INTEGRATION_SMOKE_OK`) with no crash; live
-  frame reception needs a transmitter and is covered by the bearer exchange.
+- **Integration**: `integration_smoke.py` is a receive-only smoke that wired
+  `DriveApp` to the real SX1262 bearer (`RADIO_UP`, 10 polls,
+  `INTEGRATION_SMOKE_OK`) with no crash; live frame reception needs a
+  transmitter and is covered by the bearer exchange.
 
 This is a scaffold: GNSS integration, tactile UI, power and BLE are still ahead
 (A04); the location/time source is decided (ADR 0012 — onboard GNSS, module
@@ -120,6 +121,16 @@ December — see `docs/research/gnss-module-candidates.md` and ADR 0012).
 App-core integration (a `LocationProvider` adapter over `NmeaParser`) is
 deliberately deferred until the module is physically validated.
 
+## BLE control channel (bench-proven stubs)
+
+`test_ble_periph.py` and `test_ble_central.py` are board-to-board GATT bench
+stubs, not deployed firmware. A Drive peripheral stub and a central stub ran on
+two Heltecs and exchanged a framed command/result — advertise, scan, connect,
+discover, write-with-response and notify — on 19 December 2026, proving the BLE
+control-channel mechanics with no phone and no `aioble`. BLE pairing and
+integration into the app remain ahead (A04; ownership/pairing is D07 work). See
+`devices/drive/docs/ble-gatt.md` for the GATT design and the bench verdict.
+
 ## Device constraint discovered
 
 The board's MicroPython build **ships no `hmac` module**. HMAC-SHA256 is
@@ -157,6 +168,12 @@ GPS/NMEA spike (one board, receive-only — no RF, not a flash):
 2. `mpremote connect /dev/ttyACM<n> exec "import test_gps_spike"` — expect
    `GPS_SPIKE_START`, stats, `GPS_SPIKE_DONE` and `DEVICE_TEST_EXIT 0`. With
    no module fitted, `seen=0` (or UART noise) is the expected dry run.
+
+App-core integration smoke (one board, receive-only — no RF, not a flash):
+
+1. `mpremote connect /dev/ttyACM<n> fs cp wawet_app.py wawet_proto.py wawet_sec.py wawet_lora.py integration_smoke.py :`
+2. `mpremote connect /dev/ttyACM<n> exec "import integration_smoke"` — expect
+   `RADIO_UP`, `POLLED 10` and `INTEGRATION_SMOKE_OK`.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,
