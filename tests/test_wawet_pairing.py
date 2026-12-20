@@ -2,10 +2,16 @@
 
 The pairing core is pure Python (injected registry + clock), so unlike the
 bearer tests it needs no machine/lora stubs - just a real ``wawet_sec.KeyRegistry``
-and a controllable clock. These tests exercise the ADR 0013 policy: the
-button-gated pairing window, owner-key provisioning into the registry, the
-single-active session with handover, the last-active reconnect default and
-unpair/retire.
+and a controllable clock. These tests exercise the ADR 0013/0014 policy: the
+button-gated pairing window, the AUTHENTICATED pair exchange (window-nonce
+freshness + proof-of-old-secret on re-pair), the authenticated single-active
+session with handover, the last-active reconnect default, unpair tombstoning and
+the credential entropy floor.
+
+The rejection tests double as regression pins for the 20 December 2026
+adversarial review: F-01 (re-pair identity hijack), F-02 (credential replay),
+F-03 (unauthenticated connect), F-05 (declared-not-proven credentials) and
+F-08 (unpair not durable).
 """
 
 import os
@@ -45,8 +51,14 @@ class Clock:
 
 
 def _key(n):
-    """A deterministic 16-byte key_id + 32-byte secret (function-local, never real)."""
-    return bytes([0xA0 + n]) * 16, bytes([0xB0 + n]) * 32
+    """A deterministic 16-byte key_id + 32-byte VARIED secret (never real).
+
+    The secret bytes vary with ``i`` so they pass the pair() entropy floor, which
+    rejects degenerate all-equal-byte secrets (adversarial review F-05).
+    """
+    key_id = bytes([0xA0 + n]) * 16
+    secret = bytes(((n * 31 + i * 17) % 251) + 1 for i in range(32))
+    return key_id, secret
 
 
 class PairingManagerTest(unittest.TestCase):
@@ -64,6 +76,24 @@ class PairingManagerTest(unittest.TestCase):
         self.kid2, self.sec2 = _key(2)
         self.kid3, self.sec3 = _key(3)
         self.kid4, self.sec4 = _key(4)
+
+    # --- helpers: the authenticated pair/connect flows ---
+
+    def _pair_new(self, key_id, secret):
+        """Pair a fresh key inside the current window (nonce-bound, no proof)."""
+        return self.manager.pair(key_id, secret, self.manager.window_nonce(), None)
+
+    def _pair_repair(self, key_id, old_secret, new_secret):
+        """Re-provision an existing key, proving the OLD secret (F-01 path)."""
+        nonce = self.manager.window_nonce()
+        proof = self.sec._tag(old_secret, self.pair_mod.PAIR_DOMAIN + nonce)
+        return self.manager.pair(key_id, new_secret, nonce, proof)
+
+    def _connect(self, key_id, secret):
+        """Claim the active session by answering a fresh challenge (F-03 path)."""
+        challenge = self.manager.issue_connect_challenge()
+        proof = self.sec._tag(secret, self.pair_mod.CONNECT_DOMAIN + challenge)
+        return self.manager.connect(key_id, challenge, proof)
 
     # --- pairing window (the deliberate button press) ---
 
@@ -96,15 +126,43 @@ class PairingManagerTest(unittest.TestCase):
         self.clock.now += 20
         self.assertTrue(self.manager.pairing_open())  # 20s into a fresh 30s window
 
+    # --- window nonce freshness (adversarial review F-02) ---
+
+    def test_window_nonce_issued_on_open(self):
+        self.manager.open_window()
+        self.assertIsNotNone(self.manager.window_nonce())
+        self.assertEqual(len(self.manager.window_nonce()), self.pair_mod.NONCE_SIZE)
+
+    def test_window_nonce_changes_on_reopen(self):
+        self.manager.open_window()
+        first = self.manager.window_nonce()
+        self.manager.open_window()  # button pressed again
+        self.assertNotEqual(first, self.manager.window_nonce())
+
+    def test_pair_rejects_missing_nonce(self):
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(self.kid1, self.sec1, None, None)
+
+    def test_pair_rejects_stale_nonce_from_earlier_window(self):
+        # Capture the nonce from window 1, then the owner reopens for window 2.
+        self.manager.open_window()
+        stale = self.manager.window_nonce()
+        self.manager.close_window()
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError):
+            # A frame captured from window 1 must not pair in window 2.
+            self.manager.pair(self.kid1, self.sec1, stale, None)
+
     # --- pairing: provisioning an owner key ---
 
     def test_pair_requires_open_window(self):
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, self.sec1)
+            self.manager.pair(self.kid1, self.sec1, None, None)
 
     def test_pair_pins_key_and_records_phone(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
+        self._pair_new(self.kid1, self.sec1)
         self.assertTrue(self.registry.is_known(self.kid1))
         self.assertTrue(self.manager.is_paired(self.kid1))
         self.assertEqual(self.manager.trusted(), [self.kid1])
@@ -113,49 +171,107 @@ class PairingManagerTest(unittest.TestCase):
         self.manager.open_window()
         self.clock.now += 31
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, self.sec1)
+            self.manager.pair(self.kid1, self.sec1, self.manager.window_nonce(), None)
 
     def test_pair_rejects_when_list_full(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.pair(self.kid2, self.sec2)
-        self.manager.pair(self.kid3, self.sec3)
+        self._pair_new(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        self._pair_new(self.kid3, self.sec3)
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid4, self.sec4)
+            self._pair_new(self.kid4, self.sec4)
 
-    def test_repair_existing_key_refreshes_secret(self):
+    # --- credential entropy floor (adversarial review F-05) ---
+
+    def test_pair_rejects_degenerate_secret(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.pair(self.kid1, bytes([0xEE]) * 32)  # re-provision the same phone
-        self.assertTrue(self.registry.is_known(self.kid1))
+        with self.assertRaises(self.pair_mod.PairingError):
+            # All-zero secret: declared, not proven; rejected by the floor.
+            self.manager.pair(self.kid1, bytes(32), self.manager.window_nonce(), None)
+
+    def test_pair_rejects_all_equal_byte_secret(self):
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(self.kid1, bytes([0xEE]) * 32, self.manager.window_nonce(), None)
+
+    def test_pair_rejects_wrong_length_secret(self):
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(self.kid1, bytes(31), self.manager.window_nonce(), None)
+
+    def test_pair_rejects_wrong_length_key_id(self):
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(bytes(15), self.sec1, self.manager.window_nonce(), None)
+
+    # --- re-pair requires proof of the old secret (adversarial review F-01) ---
+
+    def test_repair_without_proof_rejected(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        attacker_secret = _key(9)[1]
+        with self.assertRaises(self.pair_mod.PairingError):
+            # Attacker knows the public key_id but not the victim's secret.
+            self.manager.pair(self.kid1, attacker_secret, self.manager.window_nonce(), None)
+        # The victim's secret is untouched.
+        self.assertEqual(self.registry.trust(self.kid1), self.sec1)
+
+    def test_repair_with_wrong_proof_rejected(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        attacker_secret = _key(9)[1]
+        wrong_proof = bytes(32)  # not an HMAC under the victim's secret
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(self.kid1, attacker_secret, self.manager.window_nonce(), wrong_proof)
+        self.assertEqual(self.registry.trust(self.kid1), self.sec1)
+
+    def test_repair_with_proof_refreshes_secret(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        new_secret = _key(9)[1]
+        self._pair_repair(self.kid1, self.sec1, new_secret)
+        # The legitimate owner (who holds the old secret) refreshed it.
+        self.assertEqual(self.registry.trust(self.kid1), new_secret)
         self.assertEqual(len(self.manager.trusted()), 1)
+
+    def test_repair_bypasses_list_full_cap_but_still_needs_proof(self):
+        # Re-pair is allowed on a full list (it is not an addition), but only
+        # with proof of the old secret - so the cap bypass cannot be abused.
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        self._pair_new(self.kid3, self.sec3)
+        new_secret = _key(9)[1]
+        self._pair_repair(self.kid1, self.sec1, new_secret)  # allowed with proof
+        self.assertEqual(self.registry.trust(self.kid1), new_secret)
 
     # --- session: single active, handover, last-active default ---
 
     def test_connect_requires_pairing(self):
+        challenge = self.manager.issue_connect_challenge()
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.connect(self.kid1)
+            self.manager.connect(self.kid1, challenge, bytes(32))
 
     def test_connect_makes_active(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.connect(self.kid1)
+        self._pair_new(self.kid1, self.sec1)
+        self._connect(self.kid1, self.sec1)
         self.assertEqual(self.manager.active(), self.kid1)
         self.assertEqual(self.manager.last_active(), self.kid1)
 
     def test_connect_paired_phone_after_window_closed(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
+        self._pair_new(self.kid1, self.sec1)
         self.manager.close_window()
-        self.manager.connect(self.kid1)  # connecting needs no window, only pairing
+        self._connect(self.kid1, self.sec1)  # connecting needs no window, only pairing
         self.assertEqual(self.manager.active(), self.kid1)
 
     def test_handover_new_phone_takes_over(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.pair(self.kid2, self.sec2)
-        self.manager.connect(self.kid1)
-        self.manager.connect(self.kid2)  # the second phone takes over
+        self._pair_new(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        self._connect(self.kid1, self.sec1)
+        self._connect(self.kid2, self.sec2)  # the second phone takes over
         self.assertEqual(self.manager.active(), self.kid2)
         self.assertEqual(self.manager.last_active(), self.kid2)
         # the first phone stays paired (trusted) but is no longer active
@@ -164,8 +280,8 @@ class PairingManagerTest(unittest.TestCase):
 
     def test_disconnect_drops_active_but_keeps_paired(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.connect(self.kid1)
+        self._pair_new(self.kid1, self.sec1)
+        self._connect(self.kid1, self.sec1)
         self.manager.disconnect()
         self.assertIsNone(self.manager.active())
         self.assertTrue(self.manager.is_paired(self.kid1))
@@ -173,33 +289,92 @@ class PairingManagerTest(unittest.TestCase):
 
     def test_stale_disconnect_cannot_drop_newer_session(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.pair(self.kid2, self.sec2)
-        self.manager.connect(self.kid1)
-        self.manager.connect(self.kid2)  # kid2 now active
+        self._pair_new(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        self._connect(self.kid1, self.sec1)
+        self._connect(self.kid2, self.sec2)  # kid2 now active
         self.manager.disconnect(self.kid1)  # stale disconnect for kid1: no-op
         self.assertEqual(self.manager.active(), self.kid2)
 
     def test_trusted_preserves_pairing_order(self):
         self.manager.open_window()
-        self.manager.pair(self.kid2, self.sec2)
-        self.manager.pair(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        self._pair_new(self.kid1, self.sec1)
         self.assertEqual(self.manager.trusted(), [self.kid2, self.kid1])
 
-    # --- unpair / retire ---
+    # --- authenticated connect (adversarial review F-03) ---
+
+    def test_connect_requires_challenge(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        with self.assertRaises(self.pair_mod.PairingError):
+            # No challenge issued at all: key_id possession alone is not identity.
+            self.manager.connect(self.kid1, None, None)
+
+    def test_connect_rejects_missing_proof(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        challenge = self.manager.issue_connect_challenge()
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.connect(self.kid1, challenge, None)
+
+    def test_connect_rejects_wrong_secret_proof(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        self._pair_new(self.kid2, self.sec2)
+        challenge = self.manager.issue_connect_challenge()
+        # kid1 tries to claim the session proving with kid2's secret.
+        wrong_proof = self.sec._tag(self.sec2, self.pair_mod.CONNECT_DOMAIN + challenge)
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.connect(self.kid1, challenge, wrong_proof)
+        self.assertIsNone(self.manager.active())
+
+    def test_connect_rejects_replayed_challenge(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        challenge = self.manager.issue_connect_challenge()
+        proof = self.sec._tag(self.sec1, self.pair_mod.CONNECT_DOMAIN + challenge)
+        self.manager.connect(self.kid1, challenge, proof)  # first use succeeds
+        self.manager.disconnect()
+        # A captured (challenge, proof) pair must not replay: the challenge is spent.
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.connect(self.kid1, challenge, proof)
+
+    def test_connect_rejects_stale_challenge(self):
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        stale = self.manager.issue_connect_challenge()
+        self.manager.issue_connect_challenge()  # Drive issues a newer challenge
+        proof = self.sec._tag(self.sec1, self.pair_mod.CONNECT_DOMAIN + stale)
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.connect(self.kid1, stale, proof)
+
+    # --- unpair / retire / tombstone ---
 
     def test_unpair_removes_and_retires(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
+        self._pair_new(self.kid1, self.sec1)
         self.manager.unpair(self.kid1)
         self.assertFalse(self.manager.is_paired(self.kid1))
         self.assertFalse(self.registry.is_known(self.kid1))
         self.assertEqual(self.manager.trusted(), [])
 
+    def test_unpair_tombstones_id_against_repair(self):
+        # Adversarial review F-08: a removed phone must not re-admit itself.
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        self.manager.unpair(self.kid1)
+        self.manager.open_window()  # owner presses the button again
+        thief_secret = _key(9)[1]
+        with self.assertRaises(self.pair_mod.PairingError):
+            # Even with a valid nonce, the tombstoned id is refused.
+            self.manager.pair(self.kid1, thief_secret, self.manager.window_nonce(), None)
+        self.assertFalse(self.manager.is_paired(self.kid1))
+
     def test_unpair_active_clears_active_and_last_active(self):
         self.manager.open_window()
-        self.manager.pair(self.kid1, self.sec1)
-        self.manager.connect(self.kid1)
+        self._pair_new(self.kid1, self.sec1)
+        self._connect(self.kid1, self.sec1)
         self.manager.unpair(self.kid1)
         self.assertIsNone(self.manager.active())
         self.assertIsNone(self.manager.last_active())

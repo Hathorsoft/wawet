@@ -1,17 +1,21 @@
-"""Wawet BLE pairing negative-test central - bench for card 16 / D07 / ADR 0013.
+"""Wawet BLE pairing negative-test central - bench for card 16 / D07 / ADR 0013/0014.
 
-Plays the phone role against ``test_ble_pairing_neg_periph.py`` and exercises
-the three D07 rejection paths over real BLE in one board-to-board run:
+Plays the phone role against ``test_ble_pairing_neg_periph.py`` and exercises the
+D07 rejection paths over real BLE in one board-to-board run:
 
-  step 0: pair outside the window     -> expect status 0x01 (no window)
+  step 0: pair outside the window        -> expect status 0x01 (no window)
   step 1: prep (op 0x10) opens the window and fills the trusted list
-                                       -> expect status 0x00 (ok)
-  step 2: pair with the list full     -> expect status 0x02 (list full)
-  step 3: malformed short pair frame  -> expect status 0x03 (bad frame)
+                                          -> expect status 0x00 (ok)
+  step 2: pair with a STALE window nonce -> expect status 0x04 (pair rejected)
+  step 3: malformed short pair frame     -> expect status 0x03 (bad frame)
 
-Each step sends its command as fragments (the 48-byte pair body needs several
-writes under the default ~20-byte BLE payload), reads the Result and checks the
-status byte. Prints NEG_S1/NEG_S2/NEG_S3 PASS/FAIL and an overall verdict.
+Step 2 is the authenticated-pairing freshness proof (adversarial review F-02):
+after the prep step opens a window with a fresh random nonce, a pair frame
+carrying a stale/wrong nonce is rejected before it can provision anything. The
+trusted-list-full path (0x02) stays covered by ``tests/test_wawet_pairing.py``
+and was bench-proven before the protocol change; the pair frame body is now
+16-byte key_id + 32-byte secret + 8-byte nonce (56 bytes), sent as fragments
+under the default ~20-byte BLE payload. Prints NEG_* PASS/FAIL + a verdict.
 Emits 2.4 GHz BLE scanning/connection (maintainer authorised 19 Dec 2026).
 """
 
@@ -43,8 +47,11 @@ STATUS_OK = 0x00
 STATUS_NO_WINDOW = 0x01
 STATUS_LIST_FULL = 0x02
 STATUS_BAD_FRAME = 0x03
+STATUS_PAIR_REJECTED = 0x04
 REQ_ID = 1
 FRAG_SIZE = 10
+SECRET_LEN = 32
+NONCE_LEN = 8
 
 state = "SCAN"
 conn = None
@@ -66,8 +73,11 @@ def _u16be(n):
 
 
 def _bench_key():
-    # Deterministic bench owner key (function-local construction; never real).
-    return bytes([0xC1]) * 16, bytes([0xD2]) * 32
+    # Deterministic bench owner key with a VARIED secret (function-local; never
+    # real). The secret bytes vary with i so they pass the pair() entropy floor.
+    key_id = bytes([0xC1]) * 16
+    secret = bytes([((i * 17) % 251) + 1 for i in range(SECRET_LEN)])
+    return key_id, secret
 
 
 def _header(op, total_len, offset):
@@ -79,9 +89,9 @@ def _header(op, total_len, offset):
     )
 
 
-def _pair_frags():
+def _pair_frags(nonce):
     key_id, secret = _bench_key()
-    body = key_id + secret  # 48 bytes
+    body = key_id + secret + nonce  # 56 bytes, nonce-bound
     frags = []
     offset = 0
     while offset < len(body):
@@ -93,11 +103,17 @@ def _pair_frags():
 
 # Scenario steps: (fragment list, expected Result status, label). Order matters -
 # the peripheral's window/list state carries over between steps, which is what
-# makes each rejection fire in turn.
+# makes each rejection fire in turn. Step 2 reuses a stale nonce on purpose: the
+# prep step opened a window with a fresh random nonce, so this wrong nonce must
+# be rejected (freshness / adversarial review F-02).
 STEPS = [
-    (_pair_frags(), STATUS_NO_WINDOW, "S1_no_window"),
+    (_pair_frags(bytes(NONCE_LEN)), STATUS_NO_WINDOW, "S1_no_window"),
     ([_header(OP_PREPARE, 0, 0)], STATUS_OK, "S2_prep"),
-    (_pair_frags(), STATUS_LIST_FULL, "S2_list_full"),
+    (
+        _pair_frags(bytes([0xAA]) * NONCE_LEN),
+        STATUS_PAIR_REJECTED,
+        "S2_stale_nonce",
+    ),
     ([_header(OP_PAIR, 10, 0) + bytes([0xC1]) * 10], STATUS_BAD_FRAME, "S3_bad_frame"),
 ]
 
@@ -225,12 +241,12 @@ except Exception:
 
 s1 = neg.get("S1_no_window", False)
 prep = neg.get("S2_prep", False)
-s2 = neg.get("S2_list_full", False)
+stale = neg.get("S2_stale_nonce", False)
 s3 = neg.get("S3_bad_frame", False)
-all_ok = s1 and prep and s2 and s3
+all_ok = s1 and prep and stale and s3
 print("NEG_S1_no_window", "PASS" if s1 else "FAIL")
 print("NEG_S2_prep", "PASS" if prep else "FAIL")
-print("NEG_S2_list_full", "PASS" if s2 else "FAIL")
+print("NEG_S2_stale_nonce", "PASS" if stale else "FAIL")
 print("NEG_S3_bad_frame", "PASS" if s3 else "FAIL")
 print("NEG_DONE", "all_ok", all_ok, "steps_done", step)
 print("BLE_NEG_EXIT", 0 if all_ok else 1)

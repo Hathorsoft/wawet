@@ -1,11 +1,13 @@
-"""Wawet BLE pairing central stub - bench proof for card 16 (D07 / ADR 0013).
+"""Wawet BLE pairing central stub - bench proof for card 16 (D07 / ADR 0013/0014).
 
 Plays the phone role against ``test_ble_pairing_periph.py``: scans for
-'Wawet-Drive', connects, discovers the Command + Result handles, sends the
-framed pair command (op 0x02) as a fragmented write - the 48-byte key body
-(16-byte key_id + 32-byte secret) exceeds the default ~20-byte BLE payload,
-so it travels in 12-byte chunks the peripheral reassembles - then verifies the
-Result status (0x00 = paired). Prints PASS/FAIL.
+'Wawet-Drive', connects, discovers the Command + Result + Nonce handles, reads
+the window nonce the Drive issued, then sends the framed pair command (op 0x02)
+as a fragmented write. The 56-byte body (16-byte key_id + 32-byte secret +
+8-byte window nonce) exceeds the default ~20-byte BLE payload, so it travels in
+10-byte chunks the peripheral reassembles. The nonce binds the pair frame to
+this window (freshness - a frame captured from an earlier window cannot replay).
+Finally verifies the Result status (0x00 = paired). Prints PASS/FAIL.
 Emits 2.4 GHz BLE scanning/connection (maintainer authorised 19 Dec 2026).
 """
 
@@ -28,6 +30,7 @@ _IRQ_GATTC_NOTIFY = 18
 SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CMD_UUID = bluetooth.UUID("5e7c1002-6c7d-4c98-a278-1a7f2d34a001")
 RES_UUID = bluetooth.UUID("5e7c1003-6c7d-4c98-a278-1a7f2d34a001")
+NONCE_UUID = bluetooth.UUID("5e7c1004-6c7d-4c98-a278-1a7f2d34a001")
 
 NAME = b"Wawet-Drive"
 FRAME_VERSION = 1
@@ -35,6 +38,7 @@ OP_PAIR = 0x02
 OP_RESULT = 0x80
 STATUS_OK = 0x00
 REQ_ID = 1
+SECRET_LEN = 32
 
 state = "SCAN"
 conn = None
@@ -42,6 +46,8 @@ svc_start = 0
 svc_end = 0
 cmd_handle = 0
 res_handle = 0
+nonce_handle = 0
+window_nonce = b""
 retry = 0
 result_ok = False
 done = False
@@ -55,14 +61,18 @@ def _u16be(n):
 
 
 def _bench_key():
-    # Deterministic bench owner key (function-local construction; never real).
-    return bytes([0xC1]) * 16, bytes([0xD2]) * 32
+    # Deterministic bench owner key with a VARIED secret (function-local; never
+    # real). The secret bytes vary with i so they pass the pair() entropy floor,
+    # which rejects degenerate all-equal-byte secrets (adversarial review F-05).
+    key_id = bytes([0xC1]) * 16
+    secret = bytes([((i * 17) % 251) + 1 for i in range(SECRET_LEN)])
+    return key_id, secret
 
 
 def start_pairing():
     global pair_body, frag_index
     key_id, secret = _bench_key()
-    pair_body = key_id + secret  # 48 bytes
+    pair_body = key_id + secret + window_nonce  # 56 bytes, nonce-bound
     frag_index = 0
     send_fragment()
 
@@ -105,8 +115,8 @@ def check_result(d, via):
 
 
 def bt_irq(event, data):
-    global state, conn, svc_start, svc_end, cmd_handle, res_handle
-    global retry, result_ok, done, frag_index
+    global state, conn, svc_start, svc_end, cmd_handle, res_handle, nonce_handle
+    global retry, result_ok, done, frag_index, window_nonce
     if event == _IRQ_SCAN_RESULT:
         addr_type, addr, _adv_type, rssi, adv_data = data
         if state == "SCAN" and NAME in bytes(adv_data):
@@ -135,13 +145,28 @@ def bt_irq(event, data):
         elif state == "DISCOVER_RES":
             res_handle = value_handle
             print("CENTRAL_RES_HANDLE", value_handle)
+        elif state == "DISCOVER_NONCE":
+            nonce_handle = value_handle
+            print("CENTRAL_NONCE_HANDLE", value_handle)
     elif event == _IRQ_GATTC_CHARACTERISTIC_DONE:
         if state == "DISCOVER_CMD":
             ble.gattc_discover_characteristics(conn, svc_start, svc_end, RES_UUID)
             state = "DISCOVER_RES"
         elif state == "DISCOVER_RES":
-            print("CENTRAL_HANDLES", "cmd", cmd_handle, "res", res_handle)
-            start_pairing()
+            ble.gattc_discover_characteristics(conn, svc_start, svc_end, NONCE_UUID)
+            state = "DISCOVER_NONCE"
+        elif state == "DISCOVER_NONCE":
+            print(
+                "CENTRAL_HANDLES",
+                "cmd",
+                cmd_handle,
+                "res",
+                res_handle,
+                "nonce",
+                nonce_handle,
+            )
+            ble.gattc_read(conn, nonce_handle)
+            state = "WAIT_NONCE"
     elif event == _IRQ_GATTC_WRITE_DONE:
         _c, _vh, status = data
         print("CENTRAL_WRITE_DONE", "status", status, "frag", frag_index)
@@ -153,7 +178,12 @@ def bt_irq(event, data):
             state = "READING"
     elif event == _IRQ_GATTC_READ_RESULT:
         _c, _vh, char_data = data
-        check_result(bytes(char_data), "read")
+        if _vh == nonce_handle:
+            window_nonce = bytes(char_data)
+            print("CENTRAL_GOT_NONCE", window_nonce.hex())
+            start_pairing()
+        else:
+            check_result(bytes(char_data), "read")
     elif event == _IRQ_GATTC_NOTIFY:
         _c, _vh, notify_data = data
         check_result(bytes(notify_data), "notify")

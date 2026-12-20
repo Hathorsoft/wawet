@@ -1,13 +1,25 @@
-"""Wawet BLE pairing peripheral stub (Drive) - bench proof for card 16 (D07 / ADR 0013).
+"""Wawet BLE pairing peripheral stub (Drive) - bench proof for card 16 (D07 / ADR 0013/0014).
 
-Builds on the control-channel peripheral stub and wires in the pairing/session
-policy core (``wawet_pairing.PairingManager``) over the v2 ``KeyRegistry``. A
-deliberate button press opens a pairing window - here simulated by the harness
-calling ``open_window()`` at startup, because the physical GPIO button is the
-next wiring step - and a framed pair command (op 0x02; body = 16-byte key_id +
-32-byte secret) on the Command characteristic pins that owner key and makes it
-the active session, but only while the window is open. A status byte returns on
-Result: 0x00 paired, 0x01 no window, 0x02 list full, 0x03 bad frame.
+Builds on the control-channel peripheral stub and wires in the AUTHENTICATED
+pairing/session policy core (``wawet_pairing.PairingManager``) over the v2
+``KeyRegistry``. A deliberate button press opens a pairing window - here
+simulated by the harness calling ``open_window()`` at startup, because the
+physical GPIO button is the next wiring step - and the window issues a fresh
+random nonce exposed on the Nonce characteristic.
+
+A framed pair command (op 0x02; body = 16-byte key_id + 32-byte secret + 8-byte
+window nonce) on the Command characteristic pins that owner key, but only while
+the window is open AND the frame carries the current nonce (freshness - a frame
+captured from an earlier window cannot replay). Re-provisioning an existing
+key_id would additionally require a proof of the old secret (enforced by the
+policy core). A status byte returns on Result: 0x00 paired, 0x01 no window,
+0x02 list full, 0x03 bad frame, 0x04 pair rejected (stale nonce / missing proof /
+tombstoned / low entropy).
+
+Bench simplification: after a successful pair the peripheral self-proofs the
+connect step (it holds the secret it just pinned). The phone->drive connect
+authentication itself is proven at policy level in ``tests/test_wawet_pairing.py``
+(the F-03 regression pins); this harness proves the BLE wiring + nonce binding.
 
 Run on one board; pair it with ``test_ble_pairing_central.py`` on another.
 Emits 2.4 GHz BLE advertising (BLE use maintainer-authorised 19 Dec 2026).
@@ -16,8 +28,8 @@ Emits 2.4 GHz BLE advertising (BLE use maintainer-authorised 19 Dec 2026).
 import time
 
 import bluetooth
-from wawet_pairing import PairingError, PairingManager
-from wawet_sec import KeyRegistry
+from wawet_pairing import CONNECT_DOMAIN, PairingError, PairingManager
+from wawet_sec import KeyRegistry, _tag
 
 # IRQ event codes - not in the bluetooth module; defined as needed.
 _IRQ_CENTRAL_CONNECT = 1
@@ -28,6 +40,7 @@ SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CAP_UUID = bluetooth.UUID("5e7c1001-6c7d-4c98-a278-1a7f2d34a001")
 CMD_UUID = bluetooth.UUID("5e7c1002-6c7d-4c98-a278-1a7f2d34a001")
 RES_UUID = bluetooth.UUID("5e7c1003-6c7d-4c98-a278-1a7f2d34a001")
+NONCE_UUID = bluetooth.UUID("5e7c1004-6c7d-4c98-a278-1a7f2d34a001")
 
 FRAME_VERSION = 1
 OP_PAIR = 0x02
@@ -37,13 +50,17 @@ STATUS_OK = 0x00
 STATUS_NO_WINDOW = 0x01
 STATUS_LIST_FULL = 0x02
 STATUS_BAD_FRAME = 0x03
+STATUS_PAIR_REJECTED = 0x04
 
 KEY_ID_LEN = 16
 SECRET_LEN = 32
+NONCE_LEN = 8
+PAIR_BODY_LEN = KEY_ID_LEN + SECRET_LEN + NONCE_LEN  # 56
 
 conn_handle = None
 cmd_handle = None
 res_handle = None
+nonce_handle = None
 
 # Pairing policy core + trust anchor. window_seconds is generous for the bench
 # (the central connects and pairs inside it); the physical button is next.
@@ -110,7 +127,7 @@ def handle_command(cmd):
     print("PERIPH_FRAG", "offset", offset, "received", pair_next, "of", pair_total)
     if pair_next < pair_total:
         return
-    if pair_total < KEY_ID_LEN + SECRET_LEN:
+    if pair_total < PAIR_BODY_LEN:
         print("PERIPH_BAD_TOTAL", pair_total)
         send_result(req_id, STATUS_BAD_FRAME)
         pair_total = 0
@@ -118,18 +135,27 @@ def handle_command(cmd):
         return
     key_id = bytes(pair_buf[:KEY_ID_LEN])
     secret = bytes(pair_buf[KEY_ID_LEN : KEY_ID_LEN + SECRET_LEN])
+    nonce = bytes(pair_buf[KEY_ID_LEN + SECRET_LEN : PAIR_BODY_LEN])
     pair_total = 0
     pair_next = 0
     try:
-        pairing.pair(key_id, secret)
-        pairing.connect(key_id)
-    except PairingError:
-        if pairing.pairing_open():
-            print("PERIPH_PAIR_REJECTED list_full")
+        # Nonce-bound pair; a re-provision would need proof of the old secret.
+        pairing.pair(key_id, secret, nonce, None)
+        # Bench simplification: self-proof the connect step (see module docstring).
+        challenge = pairing.issue_connect_challenge()
+        proof = _tag(secret, CONNECT_DOMAIN + challenge)
+        pairing.connect(key_id, challenge, proof)
+    except PairingError as exc:
+        msg = str(exc)
+        if "no open pairing window" in msg:
+            print("PERIPH_PAIR_REJECTED", "no_window")
+            send_result(req_id, STATUS_NO_WINDOW)
+        elif "list is full" in msg:
+            print("PERIPH_PAIR_REJECTED", "list_full")
             send_result(req_id, STATUS_LIST_FULL)
         else:
-            print("PERIPH_PAIR_REJECTED no_window")
-            send_result(req_id, STATUS_NO_WINDOW)
+            print("PERIPH_PAIR_REJECTED", msg)
+            send_result(req_id, STATUS_PAIR_REJECTED)
         return
     print("PERIPH_PAIRED", key_id.hex(), "active", pairing.active() == key_id)
     send_result(req_id, STATUS_OK)
@@ -164,17 +190,20 @@ handles = ble.gatts_register_services(
                 (CAP_UUID, bluetooth.FLAG_READ),
                 (CMD_UUID, bluetooth.FLAG_WRITE),
                 (RES_UUID, bluetooth.FLAG_READ | bluetooth.FLAG_NOTIFY),
+                (NONCE_UUID, bluetooth.FLAG_READ),
             ),
         ),
     )
 )
-cap_handle, cmd_handle, res_handle = handles[0]
-print("PERIPH_HANDLES", cap_handle, cmd_handle, res_handle)
+cap_handle, cmd_handle, res_handle, nonce_handle = handles[0]
+print("PERIPH_HANDLES", cap_handle, cmd_handle, res_handle, nonce_handle)
 
 ble.gatts_write(cap_handle, bytes((1, 1, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00)))
 
-# Simulated button press: open the pairing window so the central can pair.
+# Simulated button press: open the pairing window and expose its fresh nonce so
+# the central can bind it into the pair frame.
 pairing.open_window()
+ble.gatts_write(nonce_handle, pairing.window_nonce())
 print("PERIPH_WINDOW_OPEN", pairing.pairing_open())
 
 ADV = bytes((0x02, 0x01, 0x06, 0x0C, 0x09)) + b"Wawet-Drive"
