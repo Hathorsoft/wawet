@@ -1,6 +1,6 @@
 # 0013 — BLE pairing and ownership by physical confirmation
 
-Status: Accepted (direction); BLE pairing flow bench-proven 20 Dec 2026; physical button wiring and MITM validation open
+Status: Accepted (direction); BLE pairing flow and rejection paths bench-proven 20 Dec 2026; physical button wiring and MITM validation open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -29,6 +29,15 @@ peripheral reassembles, pins the key into the `KeyRegistry`, and opens it as the
 active session (result status `0x00`). The proof simulated the button
 (`open_window` at startup); the physical GPIO button and adversarial MITM
 testing remain.
+
+**FACT (bench, 20 December 2026):** the three D07 pairing rejection paths are
+proven board-to-board with `test_ble_pairing_neg_periph.py` /
+`test_ble_pairing_neg_central.py`: pairing outside the window is rejected
+(status `0x01`), pairing with the trusted list full is rejected (`0x02`), and a
+malformed short pair frame is rejected (`0x03`). The negative peripheral starts
+with the window closed and a test-prep command (op `0x10`) opens it and fills
+the list, so one central run walks all four command/result steps
+(`NEG_DONE all_ok True`).
 
 **FACT (MVP decision, 19 December 2026):** Drives use pre-provisioned bench
 keys; BLE-native pairing was deferred to this decision.
@@ -62,11 +71,12 @@ envelope on 20 December 2026:
 
 This ADR records the direction. The pure-Python policy core
 (`wawet_pairing.py`: pairing window, key provisioning, session policy) is
-implemented and host-tested, and the BLE pairing flow is bench-proven
-board-to-board (`test_ble_pairing_periph.py` / `test_ble_pairing_central.py`,
-fragmented credential transfer). Physical GPIO button wiring and adversarial MITM
-validation remain future work. Design exploration and trade-offs are in
-`devices/drive/docs/pairing-ownership.md`.
+implemented and host-tested, and the BLE pairing flow plus its three rejection
+paths are bench-proven board-to-board (`test_ble_pairing_periph.py` /
+`test_ble_pairing_central.py`, fragmented credential transfer; negative harnesses
+for the `0x01`/`0x02`/`0x03` rejections). Physical GPIO button wiring and
+adversarial MITM validation remain future work. Design exploration and trade-offs
+are in `devices/drive/docs/pairing-ownership.md`.
 
 ## Alternatives
 
@@ -95,9 +105,10 @@ reset stay deliberate physical actions.
 
 ## Revisit gate
 
-The BLE pairing flow is bench-proven; the physical-confirmation window itself is
-not yet (the proof simulated the button). If wiring the physical button shows the
-window is vulnerable, or the MITM claim cannot be earned by adversarial testing,
+The BLE pairing flow and its rejection paths are bench-proven; the
+physical-confirmation window itself is not yet (the proof simulated the button).
+If wiring the physical button shows the window is vulnerable, or the MITM claim
+cannot be earned by adversarial testing,
 revisit: QR out-of-band returns despite the no-QR preference, or asymmetric
 identity if public verification becomes required. If multi-phone management under
 symmetric keys proves burdensome, revisit asymmetric identity. Card 16's "prove

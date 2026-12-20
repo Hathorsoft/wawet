@@ -156,7 +156,11 @@ board-to-board: `test_ble_pairing_periph.py` (Drive role) and
 `test_ble_pairing_central.py` (phone role) exchange the 48-byte owner credential
 as a fragmented write the peripheral reassembles, then pin the key and open the
 active session (20 Dec 2026). The harness opens the window programmatically; the
-physical GPIO button is the next wiring step.
+physical GPIO button is the next wiring step. The three D07 rejection paths are
+proven too: `test_ble_pairing_neg_periph.py` / `test_ble_pairing_neg_central.py`
+show pairing outside the window (`0x01`), pairing with the trusted list full
+(`0x02`) and a malformed short pair frame (`0x03`) are each rejected
+board-to-board (20 Dec 2026, `NEG_DONE all_ok True`).
 
 ## Device constraint discovered
 
