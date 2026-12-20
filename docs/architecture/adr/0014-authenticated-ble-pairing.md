@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review, physical button wiring and numeric-comparison display integration open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02, R2-01 (cleartext secret) open pending the BLE-encryption decision; physical button wiring and numeric-comparison display integration open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -35,9 +35,9 @@ window-opener, op `0x10`), F-08 (`unpair` was not a durable exclusion — a remo
 phone could re-admit itself), F-09 (rejection codes formed a status oracle).
 
 **FACT (host tests, 20 Dec 2026):** the remediation is pinned by
-`tests/test_wawet_pairing.py` (49 tests: 41 pinning the remediation, one
-regression test per remediated finding (F-01/F-02/F-03/F-05/F-08), plus 8 for the
-numeric-comparison derivation below).
+`tests/test_wawet_pairing.py` (50 tests: 42 pinning the remediation - one
+regression test per remediated finding (F-01/F-02/F-03/F-05/F-08) plus the round-2
+R2-02 proof-binding pin - and 8 for the numeric-comparison derivation below).
 
 **FACT (bench, 20 Dec 2026):** the authenticated flow is proven board-to-board.
 Positive: the central reads the window nonce from the Drive, sends the 56-byte
@@ -70,9 +70,12 @@ and with **no new dependencies** — every HMAC/nonce construction rides
   frame must carry the current nonce, so a credential captured from an earlier
   window cannot replay (closes F-02).
 - **Proof-of-old-secret for re-provision.** Re-pairing an existing `key_id`
-  requires `HMAC(old_secret, PAIR_DOMAIN + nonce)`, so an attacker who only knows
-  the public `key_id` cannot hijack a trusted identity (closes F-01). A legitimate
-  owner who still holds the old secret can refresh it.
+  requires `HMAC(old_secret, PAIR_DOMAIN + nonce + key_id + new_secret)`, so an
+  attacker who only knows the public `key_id` cannot hijack a trusted identity
+  (closes F-01), and binding the `key_id` + new secret commits the proof to that
+  exact re-provision so a MITM cannot swap in a different secret under a captured
+  proof (closes round-2 R2-02). A legitimate owner who still holds the old secret
+  can refresh it.
 - **Authenticated connect.** Claiming the active session requires a Drive-issued
   single-use challenge answered with `HMAC(secret, CONNECT_DOMAIN + challenge)`;
   possession of the public `key_id` is not identity, and a captured
@@ -94,9 +97,15 @@ bench harnesses were updated to match.
 
 - The window deadline still uses the injected `clock`; production must inject a
   **monotonic** source (F-04 is a wiring requirement).
-- BLE link-layer encryption/bonding is not enabled in the stubs; the nonce/proof
-  binding is the current defence against a passive in-range observer. Enabling it
-  is a production-wiring task.
+- **BLE link-layer encryption/bonding is not enabled in the stub, and this is
+  the dominant residual risk (round-2 review R2-01, high).** The pair frame
+  carries the owner's secret in cleartext, so a *passive* in-range observer during
+  any open window captures the secret itself; nonce/proof binding stops a captured
+  *frame* replaying but cannot defend against a holder of the captured secret
+  (numeric comparison does not close this either - a passive sniff sits outside the
+  human loop). Closing R2-01 needs BLE bonding/encryption (or Drive-issued or
+  asymmetric secrets); treat it as **blocking before field deployment** (revisit
+  gate) unless the maintainer explicitly accepts the residual.
 - The remote window-opener (op `0x10`) exists **only** in the committed test
   harness and must never reach a production build (F-07).
 - Numeric-comparison confirmation (the maintainer design input above): the
@@ -126,7 +135,10 @@ bench harnesses were updated to match.
 
 The button+window now bounds *opportunity* and the authenticated exchange bounds
 *identity*: an in-range attacker without the victim's secret can neither replay a
-captured credential nor overwrite a trusted identity nor claim a session. The MITM
+captured credential nor overwrite a trusted identity nor claim a session. That
+bound holds only while the secret stays secret - the pair frame carries it
+cleartext, so a passive in-range capture during a window (R2-01) hands the
+attacker the identity itself; see the revisit gate. The MITM
 resistance is stronger but still must be **earned by testing** — the physical
 button is not wired and the numeric-comparison confirmation is derived but not
 yet wired into the flow (display integration pending), so ADR 0013's "earned not
@@ -138,9 +150,15 @@ linkability and lost-owner recovery (D10) remain open.
 
 ## Revisit gate
 
-If the round-2 adversarial re-review of this fix returns fail_closed, or wiring
-the physical button / implementing numeric comparison shows a gap the
-authenticated exchange does not close, revisit: enable BLE bonding/encryption,
-move to asymmetric identity, or make the numeric-comparison confirmation a
-blocking requirement. The D09 key-hygiene decision must be made before any release
-that pairs more than one Drive per phone.
+**Triggered 20 Dec 2026:** the round-2 adversarial re-review returned
+fail_closed. It confirmed F-01/F-02/F-03 CLOSED and fixed-forward R2-02 (re-pair
+proof binding, done here); its headline is R2-01 (high): the cleartext pair secret
+is exposed to passive in-range capture during any window, which nonce/proof
+binding does not defend against. Disposition: make BLE link-layer
+encryption/bonding for the pairing GATT **blocking before field deployment**, or
+have the maintainer explicitly accept the residual - numeric comparison alone does
+not close R2-01. The other round-2 findings are low/info residuals (wall-clock
+injection R2-04, test-harness window-opener R2-05, status oracle R2-06, registry
+rotate/pin seams R2-03/R2-07, rotation-rate R2-08) or the known pre-release D09
+call (R2-09). The D09 key-hygiene decision must be made before any release that
+pairs more than one Drive per phone.

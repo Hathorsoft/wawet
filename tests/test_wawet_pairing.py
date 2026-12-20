@@ -86,7 +86,7 @@ class PairingManagerTest(unittest.TestCase):
     def _pair_repair(self, key_id, old_secret, new_secret):
         """Re-provision an existing key, proving the OLD secret (F-01 path)."""
         nonce = self.manager.window_nonce()
-        proof = self.sec._tag(old_secret, self.pair_mod.PAIR_DOMAIN + nonce)
+        proof = self.sec._tag(old_secret, self.pair_mod.PAIR_DOMAIN + nonce + key_id + new_secret)
         return self.manager.pair(key_id, new_secret, nonce, proof)
 
     def _connect(self, key_id, secret):
@@ -244,6 +244,21 @@ class PairingManagerTest(unittest.TestCase):
         new_secret = _key(9)[1]
         self._pair_repair(self.kid1, self.sec1, new_secret)  # allowed with proof
         self.assertEqual(self.registry.trust(self.kid1), new_secret)
+
+    def test_repair_proof_bound_to_new_secret(self):
+        # Round-2 review R2-02: the re-pair proof is bound to the key_id AND the
+        # new secret, so a captured proof cannot be reused to substitute another.
+        self.manager.open_window()
+        self._pair_new(self.kid1, self.sec1)
+        nonce = self.manager.window_nonce()
+        new_secret = _key(9)[1]
+        # A valid proof the owner computed to refresh kid1 -> new_secret...
+        proof = self.sec._tag(self.sec1, self.pair_mod.PAIR_DOMAIN + nonce + self.kid1 + new_secret)
+        # ...is rejected when a MITM substitutes a different secret under it.
+        attacker_secret = _key(10)[1]
+        with self.assertRaises(self.pair_mod.PairingError):
+            self.manager.pair(self.kid1, attacker_secret, nonce, proof)
+        self.assertEqual(self.registry.trust(self.kid1), self.sec1)
 
     # --- session: single active, handover, last-active default ---
 

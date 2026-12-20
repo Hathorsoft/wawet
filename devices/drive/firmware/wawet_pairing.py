@@ -15,8 +15,9 @@ and overwrite its secret. So:
 * ``open_window`` issues a fresh random **window nonce**. A pair frame must carry
   the current nonce, so a credential captured in an earlier window cannot replay.
 * Re-provisioning an existing ``key_id`` must carry a **proof** =
-  ``HMAC(old_secret, PAIR_DOMAIN + nonce)``, so an attacker who only knows the
-  public ``key_id`` cannot hijack a trusted identity.
+  ``HMAC(old_secret, PAIR_DOMAIN + nonce + key_id + new_secret)``, so an attacker
+  who only knows the public ``key_id`` cannot hijack a trusted identity or swap a
+  different secret under a captured proof.
 * ``connect`` (session claim / handover / reconnect) requires a Drive-issued
   single-use **challenge** answered with ``HMAC(secret, CONNECT_DOMAIN +
   challenge)`` - possession of the public ``key_id`` is not identity.
@@ -160,10 +161,12 @@ class PairingManager:
 
         The open window is the physical-presence proof and the ``nonce`` binds the
         frame to this window (freshness). Re-provisioning an existing ``key_id``
-        additionally requires ``proof`` = ``HMAC(old_secret, PAIR_DOMAIN +
-        nonce)``, proving the caller holds the phone's current secret - so a
-        nearby attacker who only knows the public ``key_id`` cannot overwrite a
-        trusted identity. New keys need no proof (there is no old secret to prove);
+        additionally requires ``proof`` = ``HMAC(old_secret, PAIR_DOMAIN + nonce +
+        key_id + new_secret)``, proving the caller holds the phone's current
+        secret and committing the proof to this exact re-provision - so a nearby
+        attacker who only knows the public ``key_id`` cannot overwrite a trusted
+        identity nor substitute a different secret under a captured proof. New
+        keys need no proof (there is no old secret to prove);
         their freshness is the nonce. The window stays open for ``window_seconds``
         so several phones can pair in one button session up to ``max_devices``.
         """
@@ -179,7 +182,10 @@ class PairingManager:
             old = self.registry.trust(key_id)
             if old is None:
                 raise PairingError("phone is paired but has no pinned secret")
-            expected = _tag(old, PAIR_DOMAIN + nonce)
+            # Bind key_id + the NEW secret into the proof (round-2 review R2-02):
+            # the proof commits to this exact re-provision, so a MITM cannot
+            # substitute a different secret under a captured proof.
+            expected = _tag(old, PAIR_DOMAIN + nonce + key_id + secret)
             if proof is None or not _compare_digest(expected, proof):
                 raise PairingError("re-pair requires proof of the old secret")
             self.registry.pin(key_id, secret)  # refresh the secret under proof
