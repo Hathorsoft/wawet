@@ -156,7 +156,7 @@ class PairingManager:
         if secret == bytes([secret[0]]) * len(secret):
             raise PairingError("secret has insufficient entropy")
 
-    def pair(self, key_id, secret, nonce, proof):
+    def pair(self, key_id, secret, nonce, proof, owner_confirmed=False):
         """Pin an owner key while the window is open; returns the ``key_id``.
 
         The open window is the physical-presence proof and the ``nonce`` binds the
@@ -169,7 +169,19 @@ class PairingManager:
         keys need no proof (there is no old secret to prove);
         their freshness is the nonce. The window stays open for ``window_seconds``
         so several phones can pair in one button session up to ``max_devices``.
+
+        Per-pairing owner confirmation (R3-04, 21 Dec 2026): ``owner_confirmed``
+        must be True, and the caller sets it ONLY from the owner's explicit
+        confirmation action for THIS pairing - on the Drive, the physical button
+        press while the LE-SC numeric-comparison number is displayed (the harness
+        gates ``gap_passkey`` on that press and clears the flag per connection).
+        An open window bounds opportunity, it is not consent: without this check
+        any in-range central could add itself during a window the owner opened
+        for something else. The flag is caller state - clear it after every
+        pairing attempt and on disconnect so one press never confirms two.
         """
+        if not owner_confirmed:
+            raise PairingError("owner confirmation required (button press)")
         if not self.pairing_open():
             raise PairingError("no open pairing window")
         if nonce is None or nonce != self._window_nonce:

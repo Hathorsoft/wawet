@@ -117,6 +117,7 @@ def handle_command(cmd):
                     _prep_secret(i),
                     pairing.window_nonce(),
                     None,
+                    owner_confirmed=True,
                 )
             except PairingError:
                 pass
@@ -158,7 +159,10 @@ def handle_command(cmd):
     pair_total = 0
     pair_next = 0
     try:
-        pairing.pair(key_id, secret, nonce, None)
+        # Test-control confirmation: this harness proves the pairing-level
+        # rejections (no window / list full), so the owner-confirmation gate is
+        # satisfied here to let those checks fire (R3-04).
+        pairing.pair(key_id, secret, nonce, None, owner_confirmed=True)
         # Bench simplification: self-proof the connect step (positive-stub note).
         challenge = pairing.issue_connect_challenge()
         proof = _tag(secret, CONNECT_DOMAIN + challenge)

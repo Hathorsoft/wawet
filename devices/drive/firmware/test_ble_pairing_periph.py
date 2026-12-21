@@ -2,10 +2,13 @@
 
 Builds on the control-channel peripheral stub and wires in the AUTHENTICATED
 pairing/session policy core (``wawet_pairing.PairingManager``) over the v2
-``KeyRegistry``. A deliberate button press opens a pairing window - here
-simulated by the harness calling ``open_window()`` at startup, because the
-physical GPIO button is the next wiring step - and the window issues a fresh
-random nonce exposed on the Nonce characteristic.
+``KeyRegistry``. A deliberate button press opens a pairing window - the window-
+open button is still a wiring step, so the harness simulates it by calling
+``open_window()`` at startup - and the window issues a fresh random nonce
+exposed on the Nonce characteristic. The per-pairing owner confirmation (R3-04)
+IS wired to the onboard hardware: the LE-SC numeric-comparison number shows on
+the SSD1306 OLED and the PRG button (GPIO0) gates ``gap_passkey`` + the
+app-layer pair confirmation.
 
 A framed pair command (op 0x02; body = 16-byte key_id + 32-byte secret + 8-byte
 window nonce) on the Command characteristic pins that owner key, but only while
@@ -28,6 +31,8 @@ Emits 2.4 GHz BLE advertising (BLE use maintainer-authorised 19 Dec 2026).
 import time
 
 import bluetooth
+from machine import Pin
+from wawet_display import OledDisplay
 from wawet_pairing import CONNECT_DOMAIN, PairingError, PairingManager
 from wawet_reassembly import PairReassembler, ReassemblyError
 from wawet_sec import KeyRegistry, _tag
@@ -89,6 +94,31 @@ rs = PairReassembler(time.ticks_ms)
 # production Drive persists bonded keys to NVS/flash.
 link_encrypted = False
 link_authenticated = False
+
+# R3-04: per-pairing owner-confirmation state. The IRQ handler records an
+# LE-SC numeric-comparison prompt; the main loop shows the number on the OLED
+# and waits for the PRG button (GPIO0, press = GND) before answering
+# gap_passkey. owner_confirmed gates the app-layer pair() and is single-use:
+# cleared on connect/disconnect and consumed by the next pairing attempt.
+BUTTON_PIN = 0
+NC_BUTTON_TIMEOUT_MS = 30000
+_nc_pending = False
+_nc_number = 0
+_nc_conn = None
+_nc_action = 0
+owner_confirmed = False
+
+# Drive-side confirmation hardware: the onboard SSD1306 OLED shows the
+# numeric-comparison number for the owner to compare with the phone; the PRG
+# button (GPIO0) is the confirm action. Init is fault-tolerant so a board
+# without the display module still runs (the button gate remains).
+try:
+    oled = OledDisplay()
+    print("PERIPH_OLED_READY")
+except Exception as exc:  # board-specific exception types are not portable
+    oled = None
+    print("PERIPH_OLED_UNAVAILABLE", exc)
+
 _secret_store = {}
 _secret_lists = {}
 
@@ -137,7 +167,21 @@ def send_result(req_id, status):
     print("PERIPH_SENT_RESULT", result.hex(), "status", status)
 
 
+def _wait_for_button(timeout_ms):
+    """Poll the PRG button (GPIO0, press pulls to GND) with debounce."""
+    btn = Pin(BUTTON_PIN, Pin.IN, Pin.PULL_UP)
+    end = time.ticks_add(time.ticks_ms(), timeout_ms)
+    while time.ticks_diff(end, time.ticks_ms()) > 0:
+        if btn.value() == 0:
+            time.sleep_ms(50)  # debounce: confirm the level is stable
+            if btn.value() == 0:
+                return True
+        time.sleep_ms(20)
+    return False
+
+
 def handle_command(cmd):
+    global owner_confirmed
     if len(cmd) < 8:
         send_result(0, STATUS_BAD_FRAME)
         return
@@ -183,8 +227,12 @@ def handle_command(cmd):
     secret = body[KEY_ID_LEN : KEY_ID_LEN + SECRET_LEN]
     nonce = body[KEY_ID_LEN + SECRET_LEN : PAIR_BODY_LEN]
     try:
-        # Nonce-bound pair; a re-provision would need proof of the old secret.
-        pairing.pair(key_id, secret, nonce, None)
+        # Nonce-bound pair; R3-04 requires the owner's button confirmation for
+        # THIS pairing (single-use: one press confirms exactly one pairing).
+        # A re-provision would additionally need proof of the old secret.
+        confirmed = owner_confirmed
+        owner_confirmed = False
+        pairing.pair(key_id, secret, nonce, None, owner_confirmed=confirmed)
         # Bench simplification: self-proof the connect step (see module docstring).
         challenge = pairing.issue_connect_challenge()
         proof = _tag(secret, CONNECT_DOMAIN + challenge)
@@ -207,18 +255,22 @@ def handle_command(cmd):
 
 def bt_irq(event, data):
     global conn_handle, link_encrypted, link_authenticated
+    global _nc_pending, _nc_number, _nc_conn, _nc_action, owner_confirmed
     if event == _IRQ_CENTRAL_CONNECT:
         conn_handle, _addr_type, _addr = data
         # R3-05: fail closed on a fresh connection - never carry stale encryption
-        # state; R3-02: clear any pending reassembly.
+        # state; R3-02: clear any pending reassembly; R3-04: a new connection
+        # never inherits the previous one's owner confirmation.
         link_encrypted = False
         link_authenticated = False
+        owner_confirmed = False
         rs.reset()
         print("PERIPH_CONNECTED")
     elif event == _IRQ_CENTRAL_DISCONNECT:
         conn_handle = None
         link_encrypted = False
         link_authenticated = False
+        owner_confirmed = False
         rs.reset()  # R3-02: disconnect clears pending reassembly state.
         print("PERIPH_DISCONNECTED")
     elif event == _IRQ_GATTS_WRITE:
@@ -235,14 +287,18 @@ def bt_irq(event, data):
     elif event == _IRQ_PASSKEY_ACTION:
         _ch, action, passkey = data
         if action == _PASSKEY_ACTION_NUMERIC_COMPARISON:
-            # R3-03: numeric comparison. The stack derives the 6-digit number
-            # from the LE-SC session, so it is bound to THIS pairing: a MITM
-            # impersonating either side would show a DIFFERENT number on the
-            # owner's two devices, and the owner rejects. The production Drive
-            # shows it on the OLED + waits for the owner's button; the bench
-            # prints it + auto-confirms (the physical button is the wiring step).
+            # R3-03/R3-04: the stack derives the 6-digit number from the LE-SC
+            # session, so it is bound to THIS pairing - a relay MITM would show
+            # a DIFFERENT number on the owner's devices and the owner rejects.
+            # Record the prompt here (IRQ context must stay short); the main
+            # loop shows the number on the OLED and waits for the owner's
+            # button press before answering gap_passkey - the Drive-side
+            # per-pairing owner confirmation (R3-04).
+            _nc_pending = True
+            _nc_number = passkey
+            _nc_conn = _ch
+            _nc_action = action
             print("PERIPH_NC_NUMBER", passkey)
-            ble.gap_passkey(_ch, action, 1)
         else:
             print("PERIPH_PASSKEY_ACTION", "action", action, "passkey", passkey)
     elif event == _IRQ_GET_SECRET:
@@ -304,5 +360,28 @@ print("PERIPH_READY")
 # on the phone, which needs more time than the board-to-board runs.
 _window_end = time.ticks_ms() + 240000
 while time.ticks_diff(time.ticks_ms(), _window_end) < 0:
-    time.sleep_ms(200)
+    if _nc_pending:
+        # R3-04: show the session-bound number for the owner to compare with
+        # the phone's dialog, then wait for the Drive button. A press answers
+        # gap_passkey(1) AND sets owner_confirmed for the app-layer pair();
+        # no press within the timeout cancels the pairing (gap_passkey(0)).
+        _nc_pending = False
+        number = _nc_number
+        conn = _nc_conn
+        action = _nc_action
+        if oled is not None:
+            oled.show("WAWET PAIRING", "%06d" % number, "PRESS BUTTON")
+        print("PERIPH_NC_WAIT_BUTTON", number)
+        if _wait_for_button(NC_BUTTON_TIMEOUT_MS):
+            ble.gap_passkey(conn, action, 1)
+            owner_confirmed = True
+            print("PERIPH_NC_CONFIRMED", number)
+            if oled is not None:
+                oled.show("WAWET PAIRING", "CONFIRMED", "")
+        else:
+            ble.gap_passkey(conn, action, 0)
+            print("PERIPH_NC_REJECTED_TIMEOUT", number)
+            if oled is not None:
+                oled.show("WAWET PAIRING", "REJECTED", "NO BUTTON")
+    time.sleep_ms(50)
 print("PERIPH_WINDOW_END")

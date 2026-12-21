@@ -81,13 +81,19 @@ class PairingManagerTest(unittest.TestCase):
 
     def _pair_new(self, key_id, secret):
         """Pair a fresh key inside the current window (nonce-bound, no proof)."""
-        return self.manager.pair(key_id, secret, self.manager.window_nonce(), None)
+        return self.manager.pair(
+            key_id,
+            secret,
+            self.manager.window_nonce(),
+            None,
+            owner_confirmed=True,
+        )
 
     def _pair_repair(self, key_id, old_secret, new_secret):
         """Re-provision an existing key, proving the OLD secret (F-01 path)."""
         nonce = self.manager.window_nonce()
         proof = self.sec._tag(old_secret, self.pair_mod.PAIR_DOMAIN + nonce + key_id + new_secret)
-        return self.manager.pair(key_id, new_secret, nonce, proof)
+        return self.manager.pair(key_id, new_secret, nonce, proof, owner_confirmed=True)
 
     def _connect(self, key_id, secret):
         """Claim the active session by answering a fresh challenge (F-03 path)."""
@@ -142,7 +148,7 @@ class PairingManagerTest(unittest.TestCase):
     def test_pair_rejects_missing_nonce(self):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, self.sec1, None, None)
+            self.manager.pair(self.kid1, self.sec1, None, None, owner_confirmed=True)
 
     def test_pair_rejects_stale_nonce_from_earlier_window(self):
         # Capture the nonce from window 1, then the owner reopens for window 2.
@@ -152,13 +158,13 @@ class PairingManagerTest(unittest.TestCase):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
             # A frame captured from window 1 must not pair in window 2.
-            self.manager.pair(self.kid1, self.sec1, stale, None)
+            self.manager.pair(self.kid1, self.sec1, stale, None, owner_confirmed=True)
 
     # --- pairing: provisioning an owner key ---
 
     def test_pair_requires_open_window(self):
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, self.sec1, None, None)
+            self.manager.pair(self.kid1, self.sec1, None, None, owner_confirmed=True)
 
     def test_pair_pins_key_and_records_phone(self):
         self.manager.open_window()
@@ -171,7 +177,13 @@ class PairingManagerTest(unittest.TestCase):
         self.manager.open_window()
         self.clock.now += 31
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, self.sec1, self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                self.sec1,
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
 
     def test_pair_rejects_when_list_full(self):
         self.manager.open_window()
@@ -187,22 +199,83 @@ class PairingManagerTest(unittest.TestCase):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
             # All-zero secret: declared, not proven; rejected by the floor.
-            self.manager.pair(self.kid1, bytes(32), self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                bytes(32),
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
 
     def test_pair_rejects_all_equal_byte_secret(self):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, bytes([0xEE]) * 32, self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                bytes([0xEE]) * 32,
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
 
     def test_pair_rejects_wrong_length_secret(self):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, bytes(31), self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                bytes(31),
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
 
     def test_pair_rejects_wrong_length_key_id(self):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(bytes(15), self.sec1, self.manager.window_nonce(), None)
+            self.manager.pair(
+                bytes(15),
+                self.sec1,
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
+
+    # --- per-pairing owner confirmation (adversarial review R3-04) ---
+
+    def test_pair_requires_owner_confirmation(self):
+        # An open window is opportunity, not consent: without the owner's
+        # explicit confirmation action the trusted list must not grow.
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError) as ctx:
+            self.manager.pair(self.kid1, self.sec1, self.manager.window_nonce(), None)
+        self.assertIn("owner confirmation", str(ctx.exception))
+
+    def test_pair_with_owner_confirmation_succeeds(self):
+        self.manager.open_window()
+        kid = self.manager.pair(
+            self.kid1,
+            self.sec1,
+            self.manager.window_nonce(),
+            None,
+            owner_confirmed=True,
+        )
+        self.assertTrue(self.manager.is_paired(kid))
+        self.assertEqual(self.manager.trusted(), [self.kid1])
+
+    def test_owner_confirmation_does_not_bypass_other_checks(self):
+        # Confirmation is necessary, not sufficient: a stale nonce still fails.
+        self.manager.open_window()
+        stale = self.manager.window_nonce()
+        self.manager.open_window()
+        with self.assertRaises(self.pair_mod.PairingError) as ctx:
+            self.manager.pair(
+                self.kid1,
+                self.sec1,
+                stale,
+                None,
+                owner_confirmed=True,
+            )
+        self.assertIn("nonce", str(ctx.exception))
 
     # --- re-pair requires proof of the old secret (adversarial review F-01) ---
 
@@ -212,7 +285,13 @@ class PairingManagerTest(unittest.TestCase):
         attacker_secret = _key(9)[1]
         with self.assertRaises(self.pair_mod.PairingError):
             # Attacker knows the public key_id but not the victim's secret.
-            self.manager.pair(self.kid1, attacker_secret, self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                attacker_secret,
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
         # The victim's secret is untouched.
         self.assertEqual(self.registry.trust(self.kid1), self.sec1)
 
@@ -222,7 +301,13 @@ class PairingManagerTest(unittest.TestCase):
         attacker_secret = _key(9)[1]
         wrong_proof = bytes(32)  # not an HMAC under the victim's secret
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, attacker_secret, self.manager.window_nonce(), wrong_proof)
+            self.manager.pair(
+                self.kid1,
+                attacker_secret,
+                self.manager.window_nonce(),
+                wrong_proof,
+                owner_confirmed=True,
+            )
         self.assertEqual(self.registry.trust(self.kid1), self.sec1)
 
     def test_repair_with_proof_refreshes_secret(self):
@@ -257,7 +342,7 @@ class PairingManagerTest(unittest.TestCase):
         # ...is rejected when a MITM substitutes a different secret under it.
         attacker_secret = _key(10)[1]
         with self.assertRaises(self.pair_mod.PairingError):
-            self.manager.pair(self.kid1, attacker_secret, nonce, proof)
+            self.manager.pair(self.kid1, attacker_secret, nonce, proof, owner_confirmed=True)
         self.assertEqual(self.registry.trust(self.kid1), self.sec1)
 
     # --- session: single active, handover, last-active default ---
@@ -383,7 +468,13 @@ class PairingManagerTest(unittest.TestCase):
         thief_secret = _key(9)[1]
         with self.assertRaises(self.pair_mod.PairingError):
             # Even with a valid nonce, the tombstoned id is refused.
-            self.manager.pair(self.kid1, thief_secret, self.manager.window_nonce(), None)
+            self.manager.pair(
+                self.kid1,
+                thief_secret,
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
         self.assertFalse(self.manager.is_paired(self.kid1))
 
     def test_unpair_active_clears_active_and_last_active(self):
