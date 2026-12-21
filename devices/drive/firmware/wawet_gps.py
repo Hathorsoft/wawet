@@ -20,9 +20,14 @@ is PPS.
 
 Scope and limits:
 
-* Parses GGA, RMC and ZDA from any talker id (GP/GN/GL/BD/QZ/...); other
-  sentence types are counted and skipped. Checksums are verified; corrupt
-  sentences are dropped, never parsed.
+* Parses GGA, RMC, ZDA, GSA, GSV and VTG from any talker id (GP/GN/GL/BD/QZ/
+  ...). GSA/GSV/VTG feed diagnostic fields (fix type, satellites used/in
+  view, C/N0, DOP, speed/course); they never gate ``fresh``. Other sentence
+  types - including ``$GPTXT`` antenna-status messages such as "ANTENNA
+  OPEN", which the L76K emits by design with its integrated passive patch
+  antenna (Quectel: passive antennas are not detectable; VDD_RF carries no
+  current) - are counted and skipped, inert with respect to the fix.
+  Checksums are verified; corrupt sentences are dropped, never parsed.
 * ``GpsFix.fresh`` is the D03 gate in NMEA terms: an active fix needs RMC
   status 'A', coordinates and a time, and must not be contradicted by a GGA
   the receiver already declared no-fix (quality 0). A malformed time or date
@@ -85,6 +90,15 @@ class GpsFix:
         "utc_time",
         "utc_date",
         "epoch_seconds",
+        "fix_type",
+        "sv_used",
+        "sv_in_view",
+        "cn0_max",
+        "cn0_avg",
+        "pdop",
+        "vdop",
+        "speed_knots",
+        "course_true",
         "_gga_seen",
         "_status",
     )
@@ -99,6 +113,16 @@ class GpsFix:
         self.utc_time = None
         self.utc_date = None
         self.epoch_seconds = None
+        # GSA/GSV/VTG diagnostics - never inputs to the ``fresh`` gate.
+        self.fix_type = None  # GSA: 1=no fix, 2=2D, 3=3D
+        self.sv_used = 0  # GSA: satellites used in the solution
+        self.sv_in_view = 0  # GSV: satellites tracked, all constellations
+        self.cn0_max = None  # GSV: strongest C/N0 seen (dB-Hz)
+        self.cn0_avg = None  # GSV: mean C/N0 over locked satellites
+        self.pdop = None
+        self.vdop = None
+        self.speed_knots = None  # VTG
+        self.course_true = None  # VTG
         self._gga_seen = False
         self._status = None
 
@@ -120,14 +144,26 @@ class GpsFix:
         )
 
     def describe(self):
-        """One-line human-readable status for bench logs."""
+        """One-line human-readable status for bench logs.
+
+        Always appends the GSA/GSV/VTG diagnostics (fix type, satellites
+        used/in view, C/N0) so an acquisition run that has not fixed yet is
+        still informative.
+        """
+        diag = "fix_type=%s sv_used=%d sv_in_view=%d cn0max=%s" % (
+            self.fix_type,
+            self.sv_used,
+            self.sv_in_view,
+            self.cn0_max,
+        )
         if not self.fresh:
-            return "no fresh fix (status=%s quality=%d sats=%d)" % (
+            return "no fresh fix (status=%s quality=%d sats=%d) %s" % (
                 self._status,
                 self.quality,
                 self.satellites,
+                diag,
             )
-        return "FIX lat=%s lon=%s t=%s date=%s epoch=%s q=%d sats=%d hdop=%s" % (
+        return "FIX lat=%s lon=%s t=%s date=%s epoch=%s q=%d sats=%d hdop=%s %s" % (
             self.latitude_e5,
             self.longitude_e5,
             self.utc_time,
@@ -136,6 +172,7 @@ class GpsFix:
             self.quality,
             self.satellites,
             self.hdop,
+            diag,
         )
 
 
@@ -260,6 +297,9 @@ class NmeaParser:
             "gga": 0,
             "rmc": 0,
             "zda": 0,
+            "gsa": 0,
+            "gsv": 0,
+            "vtg": 0,
             "other": 0,
         }
         self.recent = []
@@ -274,6 +314,17 @@ class NmeaParser:
         self._satellites = 0
         self._hdop = None
         self._heading = None
+        # GSA/GSV/VTG diagnostics (never gate ``fresh``).
+        self._fix_type = None
+        self._sv_used = 0
+        self._sv_inview = {}  # talker id -> in-view count (GSV field 3)
+        self._cn0_max = None
+        self._cn0_sum = 0
+        self._cn0_n = 0
+        self._pdop = None
+        self._vdop = None
+        self._speed_knots = None
+        self._course_true = None
 
     def _metric(self, name):
         self.stats[name] = self.stats.get(name, 0) + 1
@@ -339,9 +390,11 @@ class NmeaParser:
             self._metric("malformed")
             return
         if body[3] == ",":
+            talker = ""
             kind = body[0:3]
             rest = body[4:] if len(body) > 4 else ""
         elif len(body) >= 6 and body[5] == ",":
+            talker = body[0:2]
             kind = body[2:5]
             rest = body[6:]
         else:
@@ -354,6 +407,12 @@ class NmeaParser:
             self._rmc(fields)
         elif kind == "ZDA":
             self._zda(fields)
+        elif kind == "GSA":
+            self._gsa(fields)
+        elif kind == "GSV":
+            self._gsv(talker, fields)
+        elif kind == "VTG":
+            self._vtg(fields)
         else:
             self._metric("other")
 
@@ -379,6 +438,16 @@ class NmeaParser:
             self.fix.epoch_seconds = None
         self.fix._gga_seen = self._gga_seen
         self.fix._status = self._status
+        # GSA/GSV/VTG diagnostics (independent of the freshness gate).
+        self.fix.fix_type = self._fix_type
+        self.fix.sv_used = self._sv_used
+        self.fix.sv_in_view = sum(self._sv_inview.values())
+        self.fix.cn0_max = self._cn0_max
+        self.fix.cn0_avg = (self._cn0_sum / self._cn0_n) if self._cn0_n else None
+        self.fix.pdop = self._pdop
+        self.fix.vdop = self._vdop
+        self.fix.speed_knots = self._speed_knots
+        self.fix.course_true = self._course_true
 
     def _time_hhmmss_seconds(self):
         parts = _parse_hhmmss(self._time)
@@ -458,4 +527,72 @@ class NmeaParser:
             self._date = (year, month, day)
         else:
             self._metric("parse_error")
+        self._rebuild()
+
+    def _gsa(self, fields):
+        """GSA: fix mode/type, satellites used, PDOP/VDOP. Diagnostics only."""
+        self._metric("gsa")
+        if len(fields) < 2:
+            self._metric("parse_error")
+            return
+        fix_type = _to_int(fields[1])
+        if fix_type in (1, 2, 3):
+            self._fix_type = fix_type
+        used = 0
+        for prn in fields[2:14]:
+            if prn:
+                used += 1
+        if used:
+            self._sv_used = used
+        if len(fields) > 14:
+            pdop = _to_float(fields[14])
+            if pdop is not None:
+                self._pdop = pdop
+        if len(fields) > 16:
+            vdop = _to_float(fields[16])
+            if vdop is not None:
+                self._vdop = vdop
+        self._rebuild()
+
+    def _gsv(self, talker, fields):
+        """GSV: satellites in view per constellation + C/N0 per satellite.
+
+        Field 3 is the in-view count for this constellation (repeated across
+        the multi-part sentences), keyed by talker so the total is the sum of
+        the latest count per constellation. Each 4-field SV entry carries
+        (prn, elevation, azimuth, C/N0); C/N0 drives the max/mean diagnostics.
+        Diagnostics only - never gates ``fresh``.
+        """
+        self._metric("gsv")
+        if len(fields) < 3:
+            self._metric("parse_error")
+            return
+        num_sv = _to_int(fields[2])
+        if num_sv is not None and num_sv >= 0:
+            self._sv_inview[talker] = num_sv
+        index = 3
+        count = len(fields)
+        while index + 3 < count:
+            cn0 = _to_int(fields[index + 3])
+            if cn0 is not None:
+                if self._cn0_max is None or cn0 > self._cn0_max:
+                    self._cn0_max = cn0
+                if cn0 > 0:
+                    self._cn0_sum += cn0
+                    self._cn0_n += 1
+            index += 4
+        self._rebuild()
+
+    def _vtg(self, fields):
+        """VTG: course over ground (true) and speed (knots). Diagnostics only."""
+        self._metric("vtg")
+        if len(fields) < 5:
+            self._metric("parse_error")
+        else:
+            course = _to_float(fields[0])
+            if course is not None and 0.0 <= course < 360.0:
+                self._course_true = course
+            speed = _to_float(fields[4])
+            if speed is not None and speed >= 0.0:
+                self._speed_knots = speed
         self._rebuild()

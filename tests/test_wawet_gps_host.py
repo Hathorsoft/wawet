@@ -2,9 +2,12 @@
 
 The parser is pure Python (no board imports), so it needs no machine/lora stubs
 - just synthetic NMEA sentences with computed checksums. These tests back the
-card 06 bench spike: checksum verification, GGA/RMC/ZDA parsing, coordinate
-conversion to the repo's e5 convention, the D03 freshness gate, epoch maths
-cross-checked against ``datetime``, and garbage robustness (never raises).
+card 06 bench spike: checksum verification, GGA/RMC/ZDA/GSA/GSV/VTG parsing,
+coordinate conversion to the repo's e5 convention, the D03 freshness gate,
+GSA/GSV/VTG diagnostic fields (fix type, satellites used/in view, C/N0, DOP,
+speed/course), the ANTENNA OPEN inertness regression (a passive-antenna status
+message must never invalidate a valid fix), epoch maths cross-checked against
+``datetime``, and garbage robustness (never raises).
 """
 
 import os
@@ -131,7 +134,9 @@ class ParserBasicsTests(unittest.TestCase):
         self.assertTrue(self.parser.fix.fresh)
 
     def test_unknown_sentence_types_counted_and_skipped(self):
-        self.parser.feed(sentence("GPVTG,054.7,T,034.7,M,0.0,N,K,0.0,K").encode())
+        # GST (pseudometer ranging error) is a real NMEA type the parser does
+        # not handle; it must be counted as "other" and skipped, never parsed.
+        self.parser.feed(sentence("GPGST,123519,1.1,2.2,3.3,4.4,5.5,6.6,7.7,8.8").encode())
         self.assertEqual(self.parser.stats["other"], 1)
         self.assertEqual(self.parser.stats["seen"], 1)
         self.assertFalse(self.parser.fix.fresh)
@@ -367,6 +372,123 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertFalse(self.gps._valid_ymd(2026, 2, 30))
         self.assertFalse(self.gps._valid_ymd(2026, 4, 31))
         self.assertFalse(self.gps._valid_ymd(2026, 13, 1))
+
+
+class DiagnosticSentenceTests(unittest.TestCase):
+    """GSA/GSV/VTG diagnostics + the ANTENNA OPEN inertness regression.
+
+    Maintainer (21 Dec 2026): the L76K carrier has an integrated passive
+    ceramic patch antenna, and Quectel confirms "ANTENNA OPEN" is expected
+    with a passive antenna (antenna detection measures VDD_RF current, which
+    is zero for a passive antenna). It must never invalidate a valid fix, and
+    the GSA/GSV/VTG diagnostics must never gate ``fresh``.
+    """
+
+    def setUp(self):
+        self.gps = _load()
+        self.parser = self.gps.NmeaParser()
+
+    def test_gsa_parses_fix_type_sats_and_dop(self):
+        # 3D fix, 8 satellites used, PDOP/VDOP present (12 PRN slots, 4 empty).
+        prns = ["01", "02", "03", "04", "05", "06", "07", "08"] + [""] * 4
+        body = "GNGSA," + ",".join(["A", "3"] + prns + ["1.5", "0.9", "1.2"])
+        self.parser.feed(sentence(body).encode())
+        fix = self.parser.fix
+        self.assertEqual(self.parser.stats["gsa"], 1)
+        self.assertEqual(fix.fix_type, 3)
+        self.assertEqual(fix.sv_used, 8)
+        self.assertAlmostEqual(fix.pdop, 1.5)
+        self.assertAlmostEqual(fix.vdop, 1.2)
+
+    def test_gsa_no_fix_type_is_one(self):
+        prns = [""] * 12
+        body = "GNGSA," + ",".join(["A", "1"] + prns + ["99.99", "99.99", "99.99"])
+        self.parser.feed(sentence(body).encode())
+        self.assertEqual(self.parser.fix.fix_type, 1)
+        self.assertEqual(self.parser.fix.sv_used, 0)
+
+    def test_gsv_parses_in_view_and_cn0(self):
+        # Two-part GPS GSV: 8 in view, C/N0 on three of them (one blank).
+        s1 = "GPGSV," + ",".join(
+            [
+                "2",
+                "1",
+                "08",
+                "01",
+                "45",
+                "120",
+                "35",
+                "02",
+                "50",
+                "090",
+                "40",
+                "03",
+                "30",
+                "200",
+                "",
+            ]
+        )
+        s2 = "GPGSV," + ",".join(["2", "2", "08", "04", "60", "300", "25"])
+        self.parser.feed(sentence(s1).encode())
+        self.parser.feed(sentence(s2).encode())
+        fix = self.parser.fix
+        self.assertEqual(self.parser.stats["gsv"], 2)
+        self.assertEqual(fix.sv_in_view, 8)  # field 3 of the GPS constellation
+        self.assertEqual(fix.cn0_max, 40)
+        self.assertAlmostEqual(fix.cn0_avg, 100 / 3, places=2)  # (35+40+25)/3
+
+    def test_gsv_multi_constellation_sums_in_view(self):
+        gps = "GPGSV," + ",".join(["1", "1", "04", "01", "45", "120", "30"])
+        glonass = "GLGSV," + ",".join(["1", "1", "03", "70", "35", "086", "28"])
+        self.parser.feed(sentence(gps).encode())
+        self.parser.feed(sentence(glonass).encode())
+        self.assertEqual(self.parser.fix.sv_in_view, 7)  # GPS 4 + GLONASS 3
+        self.assertEqual(self.parser.fix.cn0_max, 30)
+
+    def test_vtg_parses_speed_and_course(self):
+        body = "GNVTG," + ",".join(["054.7", "T", "034.7", "M", "0.10", "N", "0.2", "K"])
+        self.parser.feed(sentence(body).encode())
+        fix = self.parser.fix
+        self.assertEqual(self.parser.stats["vtg"], 1)
+        self.assertAlmostEqual(fix.course_true, 54.7)
+        self.assertAlmostEqual(fix.speed_knots, 0.10)
+
+    def test_antenna_open_does_not_invalidate_a_valid_fix(self):
+        # Regression (maintainer, 21 Dec 2026): ANTENNA OPEN is expected with
+        # the L76K's integrated passive antenna and must NOT clear a valid fix.
+        self.parser.feed(sentence(GGA_CLASSIC).encode())
+        self.parser.feed(sentence(RMC_FIX).encode())
+        self.assertTrue(self.parser.fix.fresh)
+        lat_before = self.parser.fix.latitude_e5
+        for _ in range(5):
+            self.parser.feed(sentence("GPTXT,01,01,01,ANTENNA OPEN").encode())
+        fix = self.parser.fix
+        self.assertTrue(fix.fresh)  # still fresh
+        self.assertEqual(fix.latitude_e5, lat_before)  # position unchanged
+        self.assertEqual(self.parser.stats["other"], 5)  # TXT counted, inert
+        self.assertEqual(self.parser.stats["gga"], 1)
+        self.assertEqual(self.parser.stats["rmc"], 1)
+
+    def test_antenna_open_alone_never_creates_a_fix(self):
+        self.parser.feed(sentence("GPTXT,01,01,01,ANTENNA OPEN").encode())
+        self.assertFalse(self.parser.fix.fresh)
+        self.assertIsNone(self.parser.fix.latitude_e5)
+
+    def test_diagnostics_do_not_gate_fresh(self):
+        # A full diagnostic set (GSA/GSV/VTG) plus a valid RMC stays fresh;
+        # the diagnostics themselves never block or create the gate.
+        prns = ["01", "02", "03"] + [""] * 9
+        gsa = "GNGSA," + ",".join(["A", "3"] + prns + ["1.5", "0.9", "1.2"])
+        gsv = "GPGSV," + ",".join(["1", "1", "03", "01", "45", "120", "35"])
+        vtg = "GNVTG," + ",".join(["054.7", "T", "034.7", "M", "0.10", "N", "0.2", "K"])
+        self.parser.feed(sentence(gsa).encode())
+        self.parser.feed(sentence(gsv).encode())
+        self.parser.feed(sentence(vtg).encode())
+        self.assertFalse(self.parser.fix.fresh)  # no RMC 'A' yet
+        self.parser.feed(sentence(RMC_FIX).encode())
+        self.assertTrue(self.parser.fix.fresh)
+        self.assertEqual(self.parser.fix.fix_type, 3)
+        self.assertEqual(self.parser.fix.sv_in_view, 3)
 
 
 if __name__ == "__main__":

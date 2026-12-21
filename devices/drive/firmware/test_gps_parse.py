@@ -88,6 +88,30 @@ def main():
     p6.feed(sentence(RMC).encode())
     check("gga_q0_contradiction_not_fresh", not p6.fix.fresh)
 
+    # GSA/GSV/VTG diagnostics + ANTENNA OPEN inertness (card 06, 21 Dec 2026:
+    # the L76K's integrated passive antenna makes ANTENNA OPEN expected/inert).
+    p7 = NmeaParser()
+    prns = ["01", "02", "03", "04", "05", "06", "07", "08"] + [""] * 4
+    gsa = "GNGSA," + ",".join(["A", "3"] + prns + ["1.5", "0.9", "1.2"])
+    p7.feed(sentence(gsa).encode())
+    check("gsa_fix_type", p7.fix.fix_type == 3)
+    check("gsa_sv_used", p7.fix.sv_used == 8)
+    gsv1 = "GPGSV," + ",".join(
+        ["2", "1", "08", "01", "45", "120", "35", "02", "50", "090", "40", "03", "30", "200", ""]
+    )
+    gsv2 = "GPGSV," + ",".join(["2", "2", "08", "04", "60", "300", "25"])
+    p7.feed(sentence(gsv1).encode())
+    p7.feed(sentence(gsv2).encode())
+    check("gsv_in_view", p7.fix.sv_in_view == 8)
+    check("gsv_cn0_max", p7.fix.cn0_max == 40)
+    vtg = "GNVTG," + ",".join(["054.7", "T", "034.7", "M", "0.10", "N", "0.2", "K"])
+    p7.feed(sentence(vtg).encode())
+    check("vtg_speed", p7.fix.speed_knots == 0.1)
+    p7.feed(sentence(RMC).encode())
+    check("diag_plus_rmc_fresh", p7.fix.fresh)
+    p7.feed(sentence("GPTXT,01,01,01,ANTENNA OPEN").encode())
+    check("antenna_open_keeps_fix", p7.fix.fresh)
+
     failed = 0
     for _name, ok in _results:
         if not ok:
