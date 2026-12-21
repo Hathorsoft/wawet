@@ -373,15 +373,24 @@ while time.ticks_diff(time.ticks_ms(), _window_end) < 0:
             oled.show("WAWET PAIRING", "%06d" % number, "PRESS BUTTON")
         print("PERIPH_NC_WAIT_BUTTON", number)
         if _wait_for_button(NC_BUTTON_TIMEOUT_MS):
-            ble.gap_passkey(conn, action, 1)
-            owner_confirmed = True
-            print("PERIPH_NC_CONFIRMED", number)
-            if oled is not None:
-                oled.show("WAWET PAIRING", "CONFIRMED", "")
+            try:
+                ble.gap_passkey(conn, action, 1)
+            except OSError:
+                # Central already dropped the link; the confirmation is moot.
+                print("PERIPH_NC_LINK_DROPPED", number)
+            else:
+                owner_confirmed = True
+                print("PERIPH_NC_CONFIRMED", number)
+                if oled is not None:
+                    oled.show("WAWET PAIRING", "CONFIRMED", "")
         else:
-            ble.gap_passkey(conn, action, 0)
-            print("PERIPH_NC_REJECTED_TIMEOUT", number)
-            if oled is not None:
-                oled.show("WAWET PAIRING", "REJECTED", "NO BUTTON")
+            try:
+                ble.gap_passkey(conn, action, 0)
+            except OSError:
+                print("PERIPH_NC_LINK_DROPPED", number)
+            else:
+                print("PERIPH_NC_REJECTED_TIMEOUT", number)
+                if oled is not None:
+                    oled.show("WAWET PAIRING", "REJECTED", "NO BUTTON")
     time.sleep_ms(50)
 print("PERIPH_WINDOW_END")
