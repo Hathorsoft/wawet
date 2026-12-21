@@ -34,9 +34,10 @@ contiguous offsets only, no overlap, and a five-second timeout. Reject gaps,
 wrong versions, changing lengths or replayed completed request IDs. Disconnect
 clears pending state. Body syntax is documented per operation, not arbitrary JSON.
 
-Prototype operations: 0x01 read configuration, 0x02 request stationary
-configuration change, 0x03 supply fresh location/time, 0x04 submit event envelope,
-0x05 diagnostics consent, 0x06 request firmware-update handoff, 0x80 result.
+Prototype operations: 0x01 read configuration, 0x02 pairing request (see
+pairing section), 0x03 supply fresh location/time, 0x04 submit event envelope,
+0x05 diagnostics consent, 0x06 request firmware-update handoff, 0x07 request
+stationary configuration change, 0x80 result.
 Only 0x04 has a body specified now (the exact 38-byte v1 envelope). Other command
 bodies and the result format remain reserved pending the firmware prototype;
 unsupported commands must be rejected, not guessed. This is therefore a draft
@@ -83,14 +84,18 @@ to that nonce so a captured credential cannot replay; re-provisioning an existin
 requires an authenticated single-use challenge. Rejection statuses on Result: `0x01`
 no window, `0x02` list full, `0x03` bad frame, `0x04` pair rejected (stale nonce /
 missing proof / tombstoned / low entropy), and `0x05` not encrypted (the pair frame
-arrived over a cleartext link; the R2-01 encryption gate refuses it). Proven
-board-to-board (a positive bench
-plus a negative bench including stale-nonce rejection). The physical GPIO button is
-not wired (the benches simulate it via `open_window()`). BLE LE Secure Connections
-encryption is now enabled and gates pairing (the Drive refuses a cleartext pair
-frame with `0x05`, bench-proven both ways - ADR 0014); bonded-key persistence (NVS)
-is still incomplete, and a maintainer-proposed numeric-comparison confirmation
-(Drive OLED + phone show the same number) is future work. The LoRa command path keeps its
+arrived over a cleartext link; the R2-01 encryption gate refuses it). The pair
+frame exchange is bench-proven (a positive bench plus a negative bench including
+stale-nonce rejection), and authenticated numeric comparison is proven
+end-to-end with a real phone as central (matching number on both sides, enc=1
+auth=1 - ADR 0014, R3-03). BLE LE Secure Connections encryption is now enabled
+and gates pairing (the Drive refuses a cleartext pair frame with `0x05`,
+bench-proven both ways). Per-pairing owner confirmation (R3-04) is implemented:
+the LE-SC session number shows on the onboard SSD1306 OLED and the PRG button
+(GPIO0) gates `gap_passkey` plus a single-use owner-confirmation flag (commit
+`6530df5`); full phone-pairing verification is pending. The window-open button
+remains simulated (`open_window()`); bonded-key persistence (NVS) is still
+incomplete. The LoRa command path keeps its
 pre-provisioned MVP bench keys; this is the BLE control-channel ownership flow (D07).
 
 **EMPIRICAL FINDING (corrected, 19 December 2026, Wawet-7288, BLE advertising
