@@ -35,6 +35,9 @@ from wawet_sec import KeyRegistry, _tag
 _IRQ_CENTRAL_CONNECT = 1
 _IRQ_CENTRAL_DISCONNECT = 2
 _IRQ_GATTS_WRITE = 3
+_IRQ_ENCRYPTION_UPDATE = 28
+_IRQ_GET_SECRET = 29
+_IRQ_SET_SECRET = 30
 
 SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CAP_UUID = bluetooth.UUID("5e7c1001-6c7d-4c98-a278-1a7f2d34a001")
@@ -51,6 +54,7 @@ STATUS_NO_WINDOW = 0x01
 STATUS_LIST_FULL = 0x02
 STATUS_BAD_FRAME = 0x03
 STATUS_PAIR_REJECTED = 0x04
+STATUS_NOT_ENCRYPTED = 0x05
 
 KEY_ID_LEN = 16
 SECRET_LEN = 32
@@ -72,6 +76,35 @@ pairing = PairingManager(registry, time.time, window_seconds=300, max_devices=8)
 pair_buf = bytearray()
 pair_total = 0
 pair_next = 0
+
+# R2-01: link encryption state + in-RAM pairing-secret store. The stack queries
+# GET_SECRET/SET_SECRET during the LE-SC exchange; handling them is required for
+# pairing (and thus encryption) to complete. Bench keeps secrets in RAM; a
+# production Drive persists bonded keys to NVS/flash.
+link_encrypted = False
+_secret_store = {}
+_secret_lists = {}
+
+
+def _get_secret(sec_type, index, key):
+    if key is None:
+        lst = _secret_lists.get(sec_type)
+        if lst is not None and index < len(lst):
+            return lst[index]
+        return None
+    return _secret_store.get((sec_type, bytes(key)))
+
+
+def _set_secret(sec_type, key, value):
+    kb = bytes(key)
+    vb = bytes(value)
+    _secret_store[(sec_type, kb)] = vb
+    lst = _secret_lists.get(sec_type)
+    if lst is None:
+        lst = []
+        _secret_lists[sec_type] = lst
+    lst.append(vb)
+    return True
 
 
 def _u16be(n):
@@ -107,6 +140,12 @@ def handle_command(cmd):
     if op != OP_PAIR:
         # Non-pair op (e.g. read-config): acknowledge, as the control stub does.
         send_result(req_id, STATUS_OK)
+        return
+    # R2-01 fix: the pair secret must never travel cleartext. Refuse any pair
+    # command unless the BLE link is already encrypted (LE Secure Connections).
+    if not link_encrypted:
+        print("PERIPH_PAIR_REJECTED", "link_not_encrypted")
+        send_result(req_id, STATUS_NOT_ENCRYPTED)
         return
     total_len = (cmd[4] << 8) | cmd[5]
     offset = (cmd[6] << 8) | cmd[7]
@@ -162,12 +201,13 @@ def handle_command(cmd):
 
 
 def bt_irq(event, data):
-    global conn_handle
+    global conn_handle, link_encrypted
     if event == _IRQ_CENTRAL_CONNECT:
         conn_handle, _addr_type, _addr = data
         print("PERIPH_CONNECTED")
     elif event == _IRQ_CENTRAL_DISCONNECT:
         conn_handle = None
+        link_encrypted = False
         print("PERIPH_DISCONNECTED")
     elif event == _IRQ_GATTS_WRITE:
         _conn, attr_handle = data
@@ -175,11 +215,31 @@ def bt_irq(event, data):
             cmd = bytes(ble.gatts_read(cmd_handle))
             print("PERIPH_GOT_CMD", cmd.hex())
             handle_command(cmd)
+    elif event == _IRQ_ENCRYPTION_UPDATE:
+        _ch, enc, _auth, _bonded, _key_size = data
+        link_encrypted = bool(enc)
+        print("PERIPH_ENCRYPTION_UPDATE", "enc", enc)
+    elif event == _IRQ_GET_SECRET:
+        sec_type, index, key = data
+        result = _get_secret(sec_type, index, key)
+        print("PERIPH_GET_SECRET", sec_type, index, "found", result is not None)
+        return result
+    elif event == _IRQ_SET_SECRET:
+        sec_type, key, value = data
+        ok = _set_secret(sec_type, key, value)
+        print("PERIPH_SET_SECRET", sec_type, "ok", ok)
+        return ok
 
 
 ble = bluetooth.BLE()
 ble.active(True)
 ble.config(gap_name="Wawet-Drive")
+# R2-01: require LE Secure Connections so the pair secret rides over an encrypted
+# link, never cleartext. Bench uses Just Works (io=3, mitm=False) because
+# board-to-board Numeric Comparison is blocked by the central-role PASSKEY quirk;
+# the product Drive pairs with the phone via authenticated Numeric Comparison
+# (Drive OLED shows the number, owner confirms with the button).
+ble.config(bond=False, mitm=False, le_secure=True, io=3)
 
 # Register services BEFORE advertising (docs: advertising must be stopped first).
 handles = ble.gatts_register_services(

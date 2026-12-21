@@ -26,6 +26,9 @@ _IRQ_GATTC_CHARACTERISTIC_DONE = 12
 _IRQ_GATTC_READ_RESULT = 15
 _IRQ_GATTC_WRITE_DONE = 17
 _IRQ_GATTC_NOTIFY = 18
+_IRQ_ENCRYPTION_UPDATE = 28
+_IRQ_GET_SECRET = 29
+_IRQ_SET_SECRET = 30
 
 SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CMD_UUID = bluetooth.UUID("5e7c1002-6c7d-4c98-a278-1a7f2d34a001")
@@ -54,6 +57,33 @@ done = False
 FRAG_SIZE = 10
 pair_body = b""
 frag_index = 0
+
+# R2-01: track link encryption + in-RAM pairing-secret store. The stack requires
+# GET_SECRET/SET_SECRET handling for the LE-SC exchange to complete.
+encrypted = False
+_secret_store = {}
+_secret_lists = {}
+
+
+def _get_secret(sec_type, index, key):
+    if key is None:
+        lst = _secret_lists.get(sec_type)
+        if lst is not None and index < len(lst):
+            return lst[index]
+        return None
+    return _secret_store.get((sec_type, bytes(key)))
+
+
+def _set_secret(sec_type, key, value):
+    kb = bytes(key)
+    vb = bytes(value)
+    _secret_store[(sec_type, kb)] = vb
+    lst = _secret_lists.get(sec_type)
+    if lst is None:
+        lst = []
+        _secret_lists[sec_type] = lst
+    lst.append(vb)
+    return True
 
 
 def _u16be(n):
@@ -116,7 +146,7 @@ def check_result(d, via):
 
 def bt_irq(event, data):
     global state, conn, svc_start, svc_end, cmd_handle, res_handle, nonce_handle
-    global retry, result_ok, done, frag_index, window_nonce
+    global retry, result_ok, done, frag_index, window_nonce, encrypted
     if event == _IRQ_SCAN_RESULT:
         addr_type, addr, _adv_type, rssi, adv_data = data
         if state == "SCAN" and NAME in bytes(adv_data):
@@ -127,8 +157,31 @@ def bt_irq(event, data):
     elif event == _IRQ_PERIPHERAL_CONNECT:
         conn, _addr_type, _addr = data
         print("CENTRAL_CONNECTED")
-        ble.gattc_discover_services(conn, SVC_UUID)
-        state = "DISCOVER_SERVICES"
+        # R2-01: pair BEFORE any GATT traffic so the pair secret rides over an
+        # encrypted link; discovery waits for the encryption update.
+        try:
+            ble.gap_pair(conn)
+            print("CENTRAL_PAIR_INITIATED")
+        except Exception as exc:
+            print("CENTRAL_PAIR_ERR", exc)
+        state = "PAIRING"
+    elif event == _IRQ_ENCRYPTION_UPDATE:
+        _ch, enc, _auth, _bonded, _key_size = data
+        encrypted = bool(enc)
+        print("CENTRAL_ENCRYPTION_UPDATE", "enc", enc)
+        if state == "PAIRING" and encrypted:
+            ble.gattc_discover_services(conn, SVC_UUID)
+            state = "DISCOVER_SERVICES"
+    elif event == _IRQ_GET_SECRET:
+        sec_type, index, key = data
+        result = _get_secret(sec_type, index, key)
+        print("CENTRAL_GET_SECRET", sec_type, index, "found", result is not None)
+        return result
+    elif event == _IRQ_SET_SECRET:
+        sec_type, key, value = data
+        ok = _set_secret(sec_type, key, value)
+        print("CENTRAL_SET_SECRET", sec_type, "ok", ok)
+        return ok
     elif event == _IRQ_GATTC_SERVICE_RESULT:
         _c, start_handle, end_handle, _uuid = data
         svc_start, svc_end = start_handle, end_handle
@@ -191,6 +244,10 @@ def bt_irq(event, data):
 
 ble = bluetooth.BLE()
 ble.active(True)
+# R2-01: LE Secure Connections. Bench uses Just Works (board-to-board Numeric
+# Comparison is blocked by the central-role PASSKEY quirk); the product phone
+# pairs via authenticated numeric comparison natively.
+ble.config(bond=False, mitm=False, le_secure=True, io=3)
 ble.irq(bt_irq)
 print("CENTRAL_START")
 ble.gap_scan(20000, 160000, 80000)
