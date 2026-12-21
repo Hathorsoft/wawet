@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 and R3-04 open; R3-03 resolved 21 Dec 2026 (commit `be4c197`): both harnesses force authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`) and the gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works downgrade); bench-proven end-to-end with a real phone as central - matching session numbers 936129 on both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`; R3-04's phone-side owner confirmation demonstrated by the maintainer's deliberate Pair tap; bonding key persistence (NVS), Drive-side button wiring and OLED numeric-comparison display integration remain open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 and R3-04 open; R3-03 resolved 21 Dec 2026 (commit `be4c197`): both harnesses force authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`) and the gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works downgrade); bench-proven end-to-end with a real phone as central - matching session numbers 936129 on both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`; R3-04's phone-side owner confirmation demonstrated by the maintainer's deliberate Pair tap; R3-04's Drive-side confirmation implemented (commit `6530df5`): the harness shows the LE-SC session number on the onboard SSD1306 OLED and the PRG button (GPIO0) gates `gap_passkey` plus a single-use `owner_confirmed` flag passed to `pair()`, so a trusted-list add requires the owner's confirmation action rather than merely an open window; driver bench-smoke-verified, full phone-pairing verification pending; bonding key persistence (NVS) and the R3-07/08/09 design gaps remain open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -134,9 +134,11 @@ bench harnesses were updated to match.
   matched on both sides, the link reached enc=1 auth=1, and the pair frame
   completed to `PERIPH_PAIRED` (result `0x00`). A transparent relay cannot
   reproduce this - it would have to complete LE-SC itself and would present a
-  DIFFERENT session number than the owner's devices. Remaining: Drive-side OLED
-  display of the number plus the physical button (the bench auto-confirms on
-  serial as a stand-in).
+  DIFFERENT session number than the owner's devices. Drive-side confirmation is
+  implemented (21 Dec 2026, commit `6530df5`): the harness shows the session
+  number on the onboard SSD1306 OLED (`wawet_display.py`) and the PRG button
+  (GPIO0) gates `gap_passkey` plus a single-use `owner_confirmed` flag passed
+  to `pair()`. Bench-smoke-verified; full phone-pairing verification pending.
 - D09 (persistent linkable `key_id`) remains a pre-release maintainer decision
   (F-06); key-id hygiene / rotation is open.
 
@@ -164,10 +166,11 @@ bound holds only while the secret stays secret - the pair frame now rides an
 LE Secure Connections encrypted link (R2-01 resolved 21 Dec 2026), so a passive
 in-range observer no longer captures the secret in cleartext and a cleartext pair
 attempt is refused (`0x05`); bonding key persistence (NVS) remains incomplete. The MITM
-resistance is stronger but still must be **earned by testing** — the physical
-button is not wired and the numeric-comparison confirmation is derived but not
-yet wired into the flow (display integration pending), so ADR 0013's "earned not
-assumed" bar is not yet fully met. No new dependencies and
+resistance is stronger but still must be **earned by testing** — the Drive-side
+button + OLED confirmation is now wired (commit `6530df5`: the number shows on
+the SSD1306 and the PRG button gates `gap_passkey` plus a single-use
+`owner_confirmed` flag), but full phone-pairing bench verification is pending,
+so ADR 0013's "earned not assumed" bar is not yet fully met. No new dependencies and
 no crypto change beyond HMAC constructions on the existing envelope. The wire
 protocol changed (56-byte frame, Nonce characteristic, statuses `0x04` pair-rejected
 and `0x05` not-encrypted), so
@@ -221,12 +224,15 @@ both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`); cleartext rejection
 (`0x05`) re-verified under the new gate. Board-to-board NC remains blocked by the
 central-role quirk (a board central never receives the passkey prompt) - the
 phone is the product central, so the bench now proves the product path.
-Still open and blocking field deployment: **R3-04 (medium)** - the phone-side
-owner confirmation is demonstrated (the maintainer's deliberate Pair tap on the
-matching number), but a production Drive still needs its own button + display
-confirmation per pairing, and the trusted-list add must require that confirmation
-rather than merely an open window; plus integrity-protected NVS bonding (tombstones
-and keys are RAM-only, so a stolen phone re-admits after reboot), button wiring,
-the numeric-comparison display decision, the R3-07/08/09 design gaps and the D09
-call. A field-deployment re-review should follow once R3-04's Drive-side
-confirmation, the button and NVS are wired.
+R3-04's Drive-side confirmation is implemented (21 Dec 2026, commit `6530df5`):
+`pair()` now requires a single-use `owner_confirmed` flag that the harness sets
+only from the PRG button (GPIO0) pressed while the LE-SC session number shows on
+the onboard SSD1306 OLED - the trusted-list add now requires the owner's
+confirmation action, not merely an open window; the phone-side confirmation
+remains demonstrated (the maintainer's deliberate Pair tap on the matching
+number). The driver is bench-smoke-verified; full phone-pairing verification is
+pending. Still open and blocking field deployment: integrity-protected NVS
+bonding (tombstones and keys are RAM-only, so a stolen phone re-admits after
+reboot), the R3-07/08/09 design gaps and the D09 call. A field-deployment
+re-review should follow once NVS bonding is wired and R3-04's bench
+verification is complete.
