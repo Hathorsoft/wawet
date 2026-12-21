@@ -9,10 +9,14 @@ readings. It is pure Python with no board imports, so it imports under CPython
 (``tests/test_wawet_gps_host.py``) and runs unchanged on the board.
 
 The L76K outputs NMEA-0183 at 9600 baud by default (Quectel hardware design,
-Source 14 of the study). The board-side wiring for the V4 family's SH1.25-8-pin
-GNSS interface is documented in the study: UART on GPIO38 (board RX, from the
-module TX), GPIO39 TX (unused - this spike is receive-only), GPIO40 wake,
-GPIO41 PPS, GPIO42 RST, plus VGNSS_Ctrl (GPIO34) as the module power enable.
+Source 14 of the study; confirmed on hardware 21 December 2026). The V4.3's
+SH1.25-8-pin GNSS interface wiring (boards confirmed ESP32-S3R2): the module
+TX lands on GPIO39 (board RX) and the board TX net is GPIO38 - the datasheet's
+GNSS_RX/GNSS_TX labels are module-pin perspective, and a spike that listened
+on GPIO38 saw nothing. Bring-up per Heltec's WiFi_LoRa_32_V4_FactoryTest +
+Meshtastic heltec_v4: VGNSS_Ctrl (GPIO34) low = power on, RST_GPS (GPIO42) low
+pulse then high = run, WAKE_UP (GPIO40) high = force wake, ~2 s settle; GPIO41
+is PPS.
 
 Scope and limits:
 

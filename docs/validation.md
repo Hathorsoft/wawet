@@ -796,12 +796,20 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   confirmation remains covered by the host tests + the R3-03 full-flow run; a
   combined probe-app run is the optional next evidence. Host gate green at 270
   tests.
-- **GNSS first-hardware run (card 06):** Lobamop L76K modules fitted to the
-  dedicated SH1.25-8 GNSS ports of two V4.3 boards (`7c0c5f907cf0`,
-  `d40592537954`). The receive-only spike (`test_gps_spike.py` + `wawet_gps.py`)
-  on the first board captured **0 NMEA sentences** in a 45 s window at 9600 baud
-  with VGNSS_Ctrl (GPIO34) low — reception unproven; diagnostics under way
-  (baud 38400/115200, GNSS_Wakeup sequencing, seating). No RF transmitted
-  (receive-only). TTFF/time-validity measurement (card 06) pending sentences.
+- **GNSS first-hardware run + RX-pin root cause (card 06):** Lobamop L76K
+  modules fitted to the dedicated SH1.25-8 GNSS ports of V4.3 boards (boards
+  confirmed HTIT-WB32LAF, ESP32-S3R2). The initial receive-only spike run
+  captured **0 NMEA sentences**; a diagnostic sweep (baud 9600/38400/115200,
+  power via GPIO34/GPIO42, reset release, wake high/low) also saw zero bytes —
+  which did not establish a hardware fault. Root cause: the spike listened on
+  **GPIO38, the board→module TX net**; the module TX lands on **GPIO39**
+  (Heltec factory test `Serial1 RX=39, TX=38`; Meshtastic `GPS_RX_PIN 39`).
+  Corrected bring-up (VGNSS_Ctrl GPIO34 low, RST_GPS GPIO42 low pulse → high,
+  WAKE_UP GPIO40 high, ~2 s settle) with RX on GPIO39 produced **4,170 raw
+  bytes / 150 NMEA sentences in 15 s at 9600 baud**, including
+  `$GPTXT,01,01,01,ANTENNA OPEN` (ceramic antenna not yet mated) and no fix
+  yet (cold start). **Reception proven on hardware**; TTFF/time-validity
+  measurement (card 06) pending antenna + sky view. No RF transmitted
+  (receive-only throughout).
 
 No gate was flipped and no card was marked complete by this work.

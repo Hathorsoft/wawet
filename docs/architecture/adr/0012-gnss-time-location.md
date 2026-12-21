@@ -1,7 +1,8 @@
 # 0012 — Onboard GNSS for Drive time and location
 
 Status: Accepted (direction); L76K modules fitted to the bench boards
-21 December 2026, hardware validation under way
+21 December 2026; GNSS reception proven on hardware the same day (RX-pin
+correction); fix/TTFF measurement pending the antenna + sky view
 Date: 19 December 2026 (updated 21 December 2026)
 
 ## Context and evidence
@@ -15,18 +16,25 @@ agnostic seams: an injected clock callable and a `LocationProvider` with a
 bench demos use fixed test positions. The standalone goal (D02) requires an
 independent source of position and time on the unit.
 
-**FACT (Sources 2–5 of the candidate study, accessed 19 December 2026):** the
-Heltec WiFi LoRa 32 V4 family added an SH1.25-8-pin GNSS interface, and Heltec
-sells a vendor-matched L76K GNSS module accessory listed at USD 8.00 with an
-8-pin adapter cable, stated "fully compatible with WiFi LoRa 32 V4". The V4
+**FACT (Sources 2–5 of the candidate study, accessed 19 December 2026; pin
+direction corrected against hardware 21 December 2026):** the Heltec WiFi
+LoRa 32 V4 family added an SH1.25-8-pin GNSS interface, and Heltec sells a
+vendor-matched L76K GNSS module accessory listed at USD 8.00 with an 8-pin
+adapter cable, stated "fully compatible with WiFi LoRa 32 V4". The V4
 datasheet assigns GNSS-dedicated functions: GPIO38 GPS_RX, GPIO39 GPS_TX,
-GPIO40 GNSS_Wakeup, GPIO41 GNSS_PPS, GPIO42 GNSS_RST. Board-side integration
-for the bench fleet is therefore low-effort.
+GPIO40 GNSS_Wakeup, GPIO41 GNSS_PPS, GPIO42 GNSS_RST — those labels are
+**module-pin perspective**: the module TX lands on GPIO39 (the board's RX)
+and the board TX net is GPIO38, as Heltec's own WiFi_LoRa_32_V4_FactoryTest
+(`Serial1.begin(9600, SERIAL_8N1, 39, 38)`) and Meshtastic's `heltec_v4`
+variant (`GPS_RX_PIN 39`) confirm; a board-side listener on GPIO38 sees
+nothing. Board-side integration for the bench fleet is therefore low-effort.
 
-**ASSUMPTION (updated 21 December 2026):** the bench boards are confirmed as
-Heltec WiFi LoRa 32 V4.3 and the maintainer fitted L76K modules to the
-dedicated SH1.25-8 GNSS ports on two of them; the exact PCB revision remains
-unrecorded — record markings and revision at bring-up.
+**ASSUMPTION (resolved 21 December 2026):** the maintainer confirmed against
+the purchase record that the bench boards are Heltec WiFi LoRa 32 V4.3,
+silkscreen HTIT-WB32LAF, ESP32-S3R2 (NOT the S3R8 variant — so VGNSS_Ctrl is
+GPIO34, active-LOW, and GPIO42 is GNSS_RST), SX1262, integrated OLED; the
+maintainer fitted L76K modules (Lobamop four-pack, ceramic antennas + 8-pin
+adapter cables) to the dedicated SH1.25-8 GNSS ports.
 
 ## Decision and scope
 
@@ -61,18 +69,27 @@ GNSS reception is receive-only and adds no UK transmit regulatory burden
 (`docs/research/uk-regulatory.md`). Vendor-stated module figures are not
 measured Wawet results.
 
-## Update — 21 December 2026
+## Update — 21 December 2026 (reception proven; RX-pin root cause)
 
-The Lobamop L76K four-pack arrived ahead of its ~22 December estimate. The
-maintainer fitted modules to the dedicated SH1.25-8 GNSS ports of two bench
-Heltec WiFi LoRa 32 V4.3 boards on 21 December 2026, so the pre-built receive
-spike and parser (`wawet_gps.py`, `test_gps_spike.py`) are exercisable against
-real hardware for the first time. The first on-board spike run captured **0
-NMEA sentences** in a 45 s window at 9600 baud with VGNSS_Ctrl (GPIO34) driven
-low, so reception is not yet proven; diagnostics are under way (carrier baud
-38400/115200 per the shipping note, power/wake-up sequencing, connector
-seating). Cold/warm TTFF and time-validity measurement (card 06) remain pending
-until sentences are received.
+The Lobamop L76K four-pack arrived ahead of its ~22 December estimate, and the
+maintainer fitted modules to the dedicated SH1.25-8 GNSS ports of bench boards
+(boards confirmed HTIT-WB32LAF V4.3, ESP32-S3R2). The first on-board spike run
+captured **0 NMEA sentences**, and a diagnostic sweep (baud 9600/38400/115200;
+power via GPIO34 and GPIO42; reset release; wake high/low) also saw zero bytes —
+which did **not** establish a hardware fault. Root cause: the spike listened on
+**GPIO38, the board→module TX net**, while the module's TX lands on **GPIO39**
+(Heltec factory test `Serial1 RX=39, TX=38`; Meshtastic `GPS_RX_PIN 39`; the
+datasheet's GNSS_RX/GNSS_TX labels are module-pin perspective).
+
+With the corrected bring-up — VGNSS_Ctrl (GPIO34) low, RST_GPS (GPIO42) low
+pulse then high, WAKE_UP (GPIO40) high, ~2 s settle — and RX on GPIO39, the
+module produced **4,170 raw bytes / 150 NMEA sentences in 15 s at 9600 baud**,
+including `$GPTXT,01,01,01,ANTENNA OPEN` (the ceramic antenna is not yet mated)
+and empty ZDA/GGA (cold start, no fix). **GNSS reception is therefore proven on
+hardware**; `test_gps_spike.py` and the pin claims in the code/docs were
+corrected in the same pass. Cold/warm TTFF, fix validity and accuracy
+measurement (card 06) remain pending the antenna + sky view; the maintainer is
+separately confirming connector seating and which boards carry modules.
 
 ## Revisit gate
 

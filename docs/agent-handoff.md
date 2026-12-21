@@ -1,6 +1,6 @@
 # Agent handoff
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package. The MVP transport is now a custom dependency-free LoRa broadcast stack (ADR 0011): a host transport plus a board-side SX1262 bearer with no muReticulum/RNS, bench-validated 6/6 authenticated frames across three Heltecs on 19 December 2026 (commits 1515c14, b1df493, 88661be, a1cb48a, pushed 19 December 2026); the A04 protocol/auth MicroPython port (7c7bed0) is likewise pushed. The BLE GATT control channel is now bench-proven board-to-board (card 16): a Drive peripheral stub and a central stub exchanged a framed command/result on real Heltecs (commit 82d07da); BLE pairing is now implemented as an authenticated exchange (ADR 0013/0014) — nonce-bound pair frames behind an LE-SC encryption gate, authenticated numeric comparison proven end-to-end with a real phone as central (R3-03), and per-pairing owner confirmation via the onboard SSD1306 OLED + PRG button (R3-04), bench-verified at the radio level on 21 December 2026. A GNSS/NMEA receive harness is built and host-tested (card 06); the ordered Lobamop L76K modules arrived early and were fitted to the dedicated SH1.25-8 GNSS ports of two V4.3 boards on 21 December 2026, with first-hardware spike reception under diagnostics (0 sentences so far).
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package. The MVP transport is now a custom dependency-free LoRa broadcast stack (ADR 0011): a host transport plus a board-side SX1262 bearer with no muReticulum/RNS, bench-validated 6/6 authenticated frames across three Heltecs on 19 December 2026 (commits 1515c14, b1df493, 88661be, a1cb48a, pushed 19 December 2026); the A04 protocol/auth MicroPython port (7c7bed0) is likewise pushed. The BLE GATT control channel is now bench-proven board-to-board (card 16): a Drive peripheral stub and a central stub exchanged a framed command/result on real Heltecs (commit 82d07da); BLE pairing is now implemented as an authenticated exchange (ADR 0013/0014) — nonce-bound pair frames behind an LE-SC encryption gate, authenticated numeric comparison proven end-to-end with a real phone as central (R3-03), and per-pairing owner confirmation via the onboard SSD1306 OLED + PRG button (R3-04), bench-verified at the radio level on 21 December 2026. A GNSS/NMEA receive harness is built and host-tested (card 06); the ordered Lobamop L76K modules arrived early and were fitted to the dedicated SH1.25-8 GNSS ports of two V4.3 boards on 21 December 2026, with first-hardware reception **proven** on 21 December after an RX-pin correction (the module TX lands on GPIO39, not the GPIO38 an earlier spike listened on: 150 sentences at 9600 in 15 s; `$GPTXT ANTENNA OPEN` until the ceramic antenna is mated), fix/TTFF measurement pending the antenna + sky view.
 
 Snapshot: **4 October 2026**, after initial foundation implementation and local
 validation. This file is sufficient to understand the work without the founding
@@ -595,15 +595,23 @@ entropy floor `e5d34e4`); R3-08 (re-pair proof wire reachability) and R3-09
 
 **GNSS hardware (card 06, ADR 0012).** The Lobamop L76K four-pack arrived ahead
 of its ~22 December estimate; the maintainer fitted modules to the dedicated
-SH1.25-8 GNSS ports of two Heltec WiFi LoRa 32 V4.3 boards (`7c0c5f907cf0`,
-`d40592537954`). The pre-built receive spike (`test_gps_spike.py` +
-`wawet_gps.py`) ran on the first board — 45 s window, UART1 RX=GPIO38 @9600,
-VGNSS_Ctrl (GPIO34) driven low — and captured **0 NMEA sentences** (`seen=0`, no
-bytes), so reception is unproven; diagnostics are under way (carrier baud
-38400/115200 per the shipping note, GNSS_Wakeup GPIO40 sequencing, connector
-seating). Receive-only; no RF transmitted. ADR 0012 is updated with the arrival
-+ spike status; card 06 stays open pending sentences and TTFF/time-validity
-measurement.
+SH1.25-8 GNSS ports of bench Heltec WiFi LoRa 32 V4.3 boards (confirmed
+HTIT-WB32LAF, ESP32-S3R2 — VGNSS_Ctrl GPIO34 active-LOW, GPIO42 GNSS_RST). The
+first spike run (board `7c0c5f907cf0`) captured **0 NMEA sentences**, and a
+diagnostic sweep (baud 9600/38400/115200, power via GPIO34/GPIO42, reset
+release, wake high/low) also saw zero bytes — which did not establish a
+hardware fault. Root cause: the spike listened on **GPIO38, the board→module TX
+net**; the module TX lands on **GPIO39** (Heltec factory test `Serial1 RX=39,
+TX=38`; Meshtastic `GPS_RX_PIN 39`; the datasheet's GNSS_RX/GNSS_TX labels are
+module-pin perspective). With the corrected bring-up (GPIO34 low, GPIO42 low
+pulse → high, GPIO40 high, ~2 s settle) and RX on GPIO39, the module produced
+**4,170 bytes / 150 sentences in 15 s at 9600**, including
+`$GPTXT,01,01,01,ANTENNA OPEN` (ceramic antenna not yet mated) and no fix yet
+(cold start). **Reception is proven on hardware**; `test_gps_spike.py` +
+`wawet_gps.py` and all pin claims in code/docs were corrected in the same pass.
+Receive-only; no RF transmitted. Card 06 stays open pending TTFF/time-validity
+measurement (antenna + sky view); the maintainer is separately confirming
+connector seating and which boards carry modules.
 
 No gate was flipped and no card was marked complete by this work; the Trello
 card 16 comments are read-back verified.

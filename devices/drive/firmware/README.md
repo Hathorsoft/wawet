@@ -84,7 +84,7 @@ This is a scaffold: GNSS integration, tactile UI, power and BLE are still ahead
 (A04); the location/time source is decided (ADR 0012 — onboard GNSS, module
 ordered) with the receive core pre-built below.
 
-## GPS/NMEA receive core (pre-built; module arrives ~22 December)
+## GPS/NMEA receive core (pre-built; module fitted 21 December, reception proven)
 
 `wawet_gps.py` is a dependency-free NMEA-0183 receive core for the card 06
 location spike: it parses GGA/RMC/ZDA from any talker (GP/GN/GL/BD/QZ),
@@ -96,9 +96,12 @@ and the parser never invents a position or time. The module is pure Python
 (no board imports), host-tested under CPython and run unchanged on the board.
 
 `test_gps_spike.py` is the receive-only on-device bench harness: UART on the
-V4 GNSS pins (board RX GPIO38 <- module TX, 9600 8N1 default), VGNSS_Ctrl
-(GPIO34) driven low as a best-effort power enable (active-LOW P-FET gate),
-GPIO39 never written. It
+V4.3 GNSS pins (board RX GPIO39 <- module TX; the board TX net is GPIO38 and
+idles high — the datasheet's GNSS_RX/GNSS_TX labels are module-pin
+perspective), 9600 8N1 default; bring-up drives VGNSS_Ctrl (GPIO34) low
+(power), pulses RST_GPS (GPIO42) low then holds it high (run), and holds
+WAKE_UP (GPIO40) high (force wake), per Heltec's factory test + Meshtastic's
+heltec_v4 variant. It
 observes for 45 s (covers vendor cold-start TTFF), prints sentence stats, the
 fix, and recent raw sentences, and completes with `DEVICE_TEST_EXIT 0` — a
 dry run with nothing connected is expected and harmless. No RF is emitted and
@@ -115,9 +118,14 @@ plus 10 regression pins, one per review fix) — all green under the repo gate
 (199 tests). On-device: the dry run passed on Wawet-7288 (`DEVICE_TEST_EXIT 0`)
 and parse validation (`test_gps_parse.py`) passes 23/23 on the board under
 MicroPython v1.29, including the new inf/range/GGA-contradiction checks.
-Real-module evidence (TTFF, fix validity, accuracy, sentence mix) comes when
-the maintainer's Lobamop L76K four-pack arrives (~22 December; ordered 19
-December — see `docs/research/gnss-module-candidates.md` and ADR 0012).
+Real-module evidence: the Lobamop L76K four-pack arrived early and was fitted
+to the boards' dedicated GNSS ports on 21 December; reception is proven on
+hardware (4,170 bytes / 150 sentences in 15 s at 9600 on GPIO39 after the
+RX-pin correction — an earlier spike listened on GPIO38, the board TX net, and
+saw nothing). The module reports `$GPTXT ... ANTENNA OPEN` until its ceramic
+antenna is mated, so TTFF/fix-validity/accuracy measurement (card 06) still
+awaits the antenna + sky view (see `docs/research/gnss-module-candidates.md`,
+ADR 0012).
 App-core integration (a `LocationProvider` adapter over `NmeaParser`) is
 deliberately deferred until the module is physically validated.
 
@@ -218,7 +226,9 @@ GPS/NMEA spike (one board, receive-only — no RF, not a flash):
 1. `mpremote connect /dev/ttyACM<n> fs cp wawet_gps.py test_gps_spike.py :`
 2. `mpremote connect /dev/ttyACM<n> exec "import test_gps_spike"` — expect
    `GPS_SPIKE_START`, stats, `GPS_SPIKE_DONE` and `DEVICE_TEST_EXIT 0`. With
-   no module fitted, `seen=0` (or UART noise) is the expected dry run.
+   no module fitted, `seen=0` is the expected dry run; with an L76K fitted,
+   expect sentences at 9600 (the module emits `$GPTXT ... ANTENNA OPEN` until
+   its ceramic antenna is mated).
 
 App-core integration smoke (one board, receive-only — no RF, not a flash):
 
