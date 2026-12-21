@@ -84,12 +84,17 @@ datasheet's GNSS_RX/GNSS_TX labels are module-pin perspective).
 With the corrected bring-up — VGNSS_Ctrl (GPIO34) low, RST_GPS (GPIO42) low
 pulse then high, WAKE_UP (GPIO40) high, ~2 s settle — and RX on GPIO39, the
 module produced **4,170 raw bytes / 150 NMEA sentences in 15 s at 9600 baud**,
-including `$GPTXT,01,01,01,ANTENNA OPEN` (the ceramic antenna is not yet mated)
-and empty ZDA/GGA (cold start, no fix). **GNSS reception is therefore proven on
+including `$GPTXT,01,01,01,ANTENNA OPEN` and empty ZDA/GGA (cold start, no
+fix). ANTENNA OPEN is **expected and inert**, not a fault: the L76K carrier has
+an integrated passive ceramic patch antenna, and Quectel confirms passive
+antennas are not detectable (antenna detection measures VDD_RF current, which
+is zero for a passive antenna). **GNSS reception is therefore proven on
 hardware**; `test_gps_spike.py` and the pin claims in the code/docs were
-corrected in the same pass. Cold/warm TTFF, fix validity and accuracy
-measurement (card 06) remain pending the antenna + sky view; the maintainer is
-separately confirming connector seating and which boards carry modules.
+corrected in the same pass, and the parser now reads GSA/GSV/VTG diagnostics
+with a regression pinning ANTENNA OPEN's inertness. Cold/warm TTFF, fix
+validity and accuracy measurement (card 06) are underway via a 10-minute
+acquisition run; sky view governs fix timing (the antenna is integrated, not
+mated separately).
 
 ## Revisit gate
 

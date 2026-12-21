@@ -807,9 +807,10 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   Corrected bring-up (VGNSS_Ctrl GPIO34 low, RST_GPS GPIO42 low pulse → high,
   WAKE_UP GPIO40 high, ~2 s settle) with RX on GPIO39 produced **4,170 raw
   bytes / 150 NMEA sentences in 15 s at 9600 baud**, including
-  `$GPTXT,01,01,01,ANTENNA OPEN` (ceramic antenna not yet mated) and no fix
+  `$GPTXT,01,01,01,ANTENNA OPEN` (expected and inert — the carrier's
+  integrated passive patch antenna is not detectable per Quectel) and no fix
   yet (cold start). **Reception proven on hardware**; TTFF/time-validity
-  measurement (card 06) pending antenna + sky view. No RF transmitted
-  (receive-only throughout).
+  measurement (card 06) underway via a 10-minute acquisition run, pending sky
+  view. No RF transmitted (receive-only throughout).
 
 No gate was flipped and no card was marked complete by this work.

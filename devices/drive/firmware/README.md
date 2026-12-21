@@ -122,10 +122,13 @@ Real-module evidence: the Lobamop L76K four-pack arrived early and was fitted
 to the boards' dedicated GNSS ports on 21 December; reception is proven on
 hardware (4,170 bytes / 150 sentences in 15 s at 9600 on GPIO39 after the
 RX-pin correction — an earlier spike listened on GPIO38, the board TX net, and
-saw nothing). The module reports `$GPTXT ... ANTENNA OPEN` until its ceramic
-antenna is mated, so TTFF/fix-validity/accuracy measurement (card 06) still
-awaits the antenna + sky view (see `docs/research/gnss-module-candidates.md`,
-ADR 0012).
+saw nothing). The module's `$GPTXT ... ANTENNA OPEN` message is expected and
+inert: the L76K carrier has an integrated passive ceramic patch antenna, and
+Quectel confirms passive antennas are not detectable (antenna detection
+measures VDD_RF current, which is zero for a passive antenna), so it is not a
+fault. TTFF/fix-validity/accuracy measurement (card 06) is underway via a
+10-minute acquisition run; sky view governs fix timing, not antenna mating
+(see `docs/research/gnss-module-candidates.md`, ADR 0012).
 App-core integration (a `LocationProvider` adapter over `NmeaParser`) is
 deliberately deferred until the module is physically validated.
 
@@ -227,8 +230,8 @@ GPS/NMEA spike (one board, receive-only — no RF, not a flash):
 2. `mpremote connect /dev/ttyACM<n> exec "import test_gps_spike"` — expect
    `GPS_SPIKE_START`, stats, `GPS_SPIKE_DONE` and `DEVICE_TEST_EXIT 0`. With
    no module fitted, `seen=0` is the expected dry run; with an L76K fitted,
-   expect sentences at 9600 (the module emits `$GPTXT ... ANTENNA OPEN` until
-   its ceramic antenna is mated).
+   expect sentences at 9600 (the module emits `$GPTXT ... ANTENNA OPEN`, which
+   is expected and inert with its integrated passive antenna).
 
 App-core integration smoke (one board, receive-only — no RF, not a flash):
 
