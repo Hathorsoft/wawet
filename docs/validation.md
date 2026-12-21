@@ -812,5 +812,24 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   yet (cold start). **Reception proven on hardware**; TTFF/time-validity
   measurement (card 06) underway via a 10-minute acquisition run, pending sky
   view. No RF transmitted (receive-only throughout).
+- **GNSS 10-minute continuous acquisition run (card 06):** `test_gps_acquisition.py`
+  ran on an L76K-fitted V4.3 board (`7c0c5f907cf0`), powering the module once
+  (VGNSS_Ctrl/RST_GPS/WAKE_UP driven a single time, **no re-reset**) and
+  listening continuously for 600 s at 9600 on GPIO39. It received **6,000
+  sentences (10 Hz)** with `checksum=0, malformed=0, line_overflow=0` — the
+  receive chain, parser and the new GSA/GSV/VTG diagnostic paths all work on
+  real hardware (`gsa=1200, gsv=1200, vtg=600`), and `$GPTXT ... ANTENNA OPEN`
+  was counted inert (`other=1200`) without ever touching the fix, confirming the
+  passive-antenna behaviour on-device. **No position fix was acquired in the
+  window**: final state `fix_type=1, quality=0, status=V, satellites=0,
+  sv_used=0`; TTFF (both the receiver-fix and the D03 `fresh` gate) = none. The
+  cause is **sky view, not hardware**: satellites in view never exceeded 0–3
+  (mostly 0–2), C/N0 was weak (`cn0_max=26`, `cn0_avg≈23` dB-Hz) and
+  PDOP/HDOP/VDOP all read 25.5 — a fix needs ≥4 satellites with adequate C/N0.
+  `parse_error=2400` is the D03 fail-closed path counting the empty time/date
+  fields of the no-fix RMC/ZDA/VTG sentences, not corruption. Conclusion: the
+  GNSS receive chain is fully validated; TTFF/fix-validity measurement needs
+  clear sky view (the maintainer offered to reposition the hardware). No RF
+  transmitted (receive-only).
 
 No gate was flipped and no card was marked complete by this work.
