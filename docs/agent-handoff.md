@@ -1,6 +1,6 @@
 # Agent handoff
 
-**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package. The MVP transport is now a custom dependency-free LoRa broadcast stack (ADR 0011): a host transport plus a board-side SX1262 bearer with no muReticulum/RNS, bench-validated 6/6 authenticated frames across three Heltecs on 19 December 2026 (commits 1515c14, b1df493, 88661be, a1cb48a, pushed 19 December 2026); the A04 protocol/auth MicroPython port (7c7bed0) is likewise pushed. The BLE GATT control channel is now bench-proven board-to-board (card 16): a Drive peripheral stub and a central stub exchanged a framed command/result on real Heltecs (commit 82d07da); BLE pairing remains deferred D07 work. A GNSS/NMEA receive harness is built and host-tested (card 06); the ordered Lobamop L76K module is expected around 22 December.
+**Current status — 4 October 2026:** task 01 is complete for the bounded reviewed scope; see the [adopted maintainer decision](research/distribution-decision.md). Original Wawet work and optional user-installed RNS research continue with conditions; upstream redistribution and commercial bundles remain unapproved. G01 decision is GO (maintainer, 18 Dec 2026): proceed to the MVP build phase; the MCU-consolidation architecture (no separate Linux SBC) is demonstrated viable by the three-node Heltec LoRa campaign (6/6 delivered); cards 03/05/14/15 closed MVP-complete with certification/lab/measurement evidence deferred post-MVP; gates 02 and 04 resolved, gates 03 and 05 open pending that evidence; bundled-image approval still withheld. Earlier pending-adoption, mandatory-review and uncommitted-status entries below are historical. The maintainer subsequently authorised committing and pushing this decision package. The MVP transport is now a custom dependency-free LoRa broadcast stack (ADR 0011): a host transport plus a board-side SX1262 bearer with no muReticulum/RNS, bench-validated 6/6 authenticated frames across three Heltecs on 19 December 2026 (commits 1515c14, b1df493, 88661be, a1cb48a, pushed 19 December 2026); the A04 protocol/auth MicroPython port (7c7bed0) is likewise pushed. The BLE GATT control channel is now bench-proven board-to-board (card 16): a Drive peripheral stub and a central stub exchanged a framed command/result on real Heltecs (commit 82d07da); BLE pairing is now implemented as an authenticated exchange (ADR 0013/0014) — nonce-bound pair frames behind an LE-SC encryption gate, authenticated numeric comparison proven end-to-end with a real phone as central (R3-03), and per-pairing owner confirmation via the onboard SSD1306 OLED + PRG button (R3-04), bench-verified at the radio level on 21 December 2026. A GNSS/NMEA receive harness is built and host-tested (card 06); the ordered Lobamop L76K modules arrived early and were fitted to the dedicated SH1.25-8 GNSS ports of two V4.3 boards on 21 December 2026, with first-hardware spike reception under diagnostics (0 sentences so far).
 
 Snapshot: **4 October 2026**, after initial foundation implementation and local
 validation. This file is sufficient to understand the work without the founding
@@ -72,9 +72,10 @@ Experimental: Reticulum product suitability and fixed compact encoding.
 Proposed/unresolved: hardware parts/host, production transport/security,
 BLE command bodies/pairing and commercial radio profile. Decided 19 December
 2026: the location/time source is an onboard GNSS module (ADR 0012; the
-maintainer ordered a Lobamop L76K four-pack, expected ~22 December, superseding
-the earlier no-spend hold) and MVP key provisioning uses pre-provisioned bench
-keys (BLE pairing deferred).
+maintainer ordered a Lobamop L76K four-pack (fitted to the V4.3 boards' GNSS
+ports 21 December 2026), superseding the earlier no-spend hold) and MVP key
+provisioning uses pre-provisioned bench keys (BLE pairing since implemented,
+ADR 0013/0014).
 
 Read [ADRs](architecture/adr/README.md) for rationale. A changed decision needs
 evidence and an ADR update, not an unsupported assumption. The full product
@@ -569,3 +570,40 @@ parse validation 23/23 on Wawet-7288 under MicroPython v1.29 (the new
 inf/range/GGA-contradiction checks included). Commit `fc75b3c` (code) plus the
 docs commit that follows. Real-module bench evidence still pending the L76K
 arrival (~22 December); next branch is BLE design + feasibility (card 16).
+
+## BLE owner confirmation bench-verified and GNSS hardware arrival — 21 December 2026
+
+**BLE pairing (D07, card 16).** The authenticated BLE control-channel ownership
+flow is implemented and bench-proven; the design lives in ADR 0013/0014 and
+[ble-gatt.md](../devices/drive/docs/ble-gatt.md), with the dependency-free
+policy core in `devices/drive/firmware/wawet_pairing.py` (270-test host suite
+green at head). Authenticated numeric comparison was proven end-to-end with a
+real phone as BLE central (R3-03, `be4c197`: matching number, `enc=1 auth=1`,
+pair status `0x00`). Per-pairing owner confirmation (R3-04) — LE-SC number on
+the onboard SSD1306 OLED, PRG button (GPIO0) gating `gap_passkey` plus a
+single-use flag (`6530df5`), with the dropped-link `gap_passkey` call guarded
+against `OSError` (`dc1380d`) — is now **bench-verified at the radio level**: on
+21 December 2026 a button press gated the confirmation, the Drive OLED and the
+phone showed the same numeric-comparison number (850301), and the link reached
+`enc=1 auth=1` / `BOND_BONDED`. That run paired through Android Bluetooth
+settings (no probe app), so the app-layer pair-command frame under owner
+confirmation stays covered by the host tests and the R3-03 full-flow run; a
+combined probe-app run is the optional next evidence. Round-3 adversarial
+findings are largely remediated (reassembly `2dc96e3`, op-table `430e3c7`,
+entropy floor `e5d34e4`); R3-08 (re-pair proof wire reachability) and R3-09
+(authenticated-connect wire protocol) remain open.
+
+**GNSS hardware (card 06, ADR 0012).** The Lobamop L76K four-pack arrived ahead
+of its ~22 December estimate; the maintainer fitted modules to the dedicated
+SH1.25-8 GNSS ports of two Heltec WiFi LoRa 32 V4.3 boards (`7c0c5f907cf0`,
+`d40592537954`). The pre-built receive spike (`test_gps_spike.py` +
+`wawet_gps.py`) ran on the first board — 45 s window, UART1 RX=GPIO38 @9600,
+VGNSS_Ctrl (GPIO34) driven low — and captured **0 NMEA sentences** (`seen=0`, no
+bytes), so reception is unproven; diagnostics are under way (carrier baud
+38400/115200 per the shipping note, GNSS_Wakeup GPIO40 sequencing, connector
+seating). Receive-only; no RF transmitted. ADR 0012 is updated with the arrival
++ spike status; card 06 stays open pending sentences and TTFF/time-validity
+measurement.
+
+No gate was flipped and no card was marked complete by this work; the Trello
+card 16 comments are read-back verified.

@@ -777,3 +777,31 @@ The app core is a scaffold, not complete Drive firmware: the location/time
 source (GNSS vs phone, card 06), tactile UI, power and BLE integration remain
 ahead, and host-to-board wire interop is still untested. No gate was flipped and
 no card was marked complete by this work alone.
+
+## BLE owner confirmation and GNSS first-hardware validation — 21 December 2026
+
+New bench validation for the BLE ownership flow and the first GNSS hardware run;
+the Drive-app-core entry above is the most recent prior record. The
+dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
+
+- **BLE owner confirmation (R3-04), radio-level bench proof:** on a Heltec WiFi
+  LoRa 32 V4.3 (Wawet-Drive, `d40592537288`) with a OnePlus 6 (Android 11) as
+  central, the per-pairing owner-confirmation gate was exercised end-to-end at
+  the radio level. The LE-SC numeric-comparison number showed on the onboard
+  SSD1306 OLED and in the phone's pairing dialog (**850301** on both sides); the
+  PRG-button (GPIO0) press gated `gap_passkey` (`PERIPH_NC_CONFIRMED`), and the
+  link reached `enc=1 auth=1` with `BOND_BONDED`. The dropped-link `gap_passkey`
+  `OSError` guard (`dc1380d`) is in place. The run paired through Android
+  settings (no probe app), so the app-layer pair-command frame under owner
+  confirmation remains covered by the host tests + the R3-03 full-flow run; a
+  combined probe-app run is the optional next evidence. Host gate green at 270
+  tests.
+- **GNSS first-hardware run (card 06):** Lobamop L76K modules fitted to the
+  dedicated SH1.25-8 GNSS ports of two V4.3 boards (`7c0c5f907cf0`,
+  `d40592537954`). The receive-only spike (`test_gps_spike.py` + `wawet_gps.py`)
+  on the first board captured **0 NMEA sentences** in a 45 s window at 9600 baud
+  with VGNSS_Ctrl (GPIO34) low — reception unproven; diagnostics under way
+  (baud 38400/115200, GNSS_Wakeup sequencing, seating). No RF transmitted
+  (receive-only). TTFF/time-validity measurement (card 06) pending sentences.
+
+No gate was flipped and no card was marked complete by this work.

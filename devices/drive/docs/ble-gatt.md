@@ -93,7 +93,13 @@ and gates pairing (the Drive refuses a cleartext pair frame with `0x05`,
 bench-proven both ways). Per-pairing owner confirmation (R3-04) is implemented:
 the LE-SC session number shows on the onboard SSD1306 OLED and the PRG button
 (GPIO0) gates `gap_passkey` plus a single-use owner-confirmation flag (commit
-`6530df5`); full phone-pairing verification is pending. The window-open button
+`6530df5`); the dropped-link `gap_passkey` call is now guarded against
+`OSError` (commit `dc1380d`). Owner confirmation is bench-verified at the radio
+level (21 December 2026): the PRG-button press gated `gap_passkey`, the OLED
+and the phone showed the same numeric-comparison number, and the link reached
+`enc=1 auth=1` / `BOND_BONDED` (that verification run paired through Android
+settings; the app-layer pair-command frame under owner confirmation stays
+covered by the host tests and the R3-03 full-flow run). The window-open button
 remains simulated (`open_window()`); bonded-key persistence (NVS) is still
 incomplete. The LoRa command path keeps its
 pre-provisioned MVP bench keys; this is the BLE control-channel ownership flow (D07).

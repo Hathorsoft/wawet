@@ -1,8 +1,9 @@
 """Wawet Drive GPS/NMEA receive core - a dependency-free NMEA-0183 parser.
 
 Pre-built for the card 06 bench spike: the maintainer ordered four Lobamop
-L76K GNSS modules (Amazon UK, expected ~22 December 2026); the L76K is the
-Candidate A class from ``docs/research/gnss-module-candidates.md``. This module
+L76K GNSS modules (Amazon UK, fitted to the bench boards 21 December 2026);
+the L76K is the Candidate A class from ``docs/research/gnss-module-candidates.md``.
+This module
 is the receive half of that spike - it turns the module's NMEA stream into fix
 readings. It is pure Python with no board imports, so it imports under CPython
 (``tests/test_wawet_gps_host.py``) and runs unchanged on the board.

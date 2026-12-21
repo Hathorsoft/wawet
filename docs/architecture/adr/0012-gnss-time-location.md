@@ -1,7 +1,8 @@
 # 0012 — Onboard GNSS for Drive time and location
 
-Status: Accepted (direction); module selection open pending hardware validation
-Date: 19 December 2026
+Status: Accepted (direction); L76K modules fitted to the bench boards
+21 December 2026, hardware validation under way
+Date: 19 December 2026 (updated 21 December 2026)
 
 ## Context and evidence
 
@@ -22,9 +23,10 @@ datasheet assigns GNSS-dedicated functions: GPIO38 GPS_RX, GPIO39 GPS_TX,
 GPIO40 GNSS_Wakeup, GPIO41 GNSS_PPS, GPIO42 GNSS_RST. Board-side integration
 for the bench fleet is therefore low-effort.
 
-**ASSUMPTION:** the exact PCB revision of the three bench boards and the
-connector's presence on each have not been physically inspected; record
-markings and revision at bring-up.
+**ASSUMPTION (updated 21 December 2026):** the bench boards are confirmed as
+Heltec WiFi LoRa 32 V4.3 and the maintainer fitted L76K modules to the
+dedicated SH1.25-8 GNSS ports on two of them; the exact PCB revision remains
+unrecorded — record markings and revision at bring-up.
 
 ## Decision and scope
 
@@ -58,6 +60,19 @@ The purchase decision becomes a critical-path item gated by the no-spend rule.
 GNSS reception is receive-only and adds no UK transmit regulatory burden
 (`docs/research/uk-regulatory.md`). Vendor-stated module figures are not
 measured Wawet results.
+
+## Update — 21 December 2026
+
+The Lobamop L76K four-pack arrived ahead of its ~22 December estimate. The
+maintainer fitted modules to the dedicated SH1.25-8 GNSS ports of two bench
+Heltec WiFi LoRa 32 V4.3 boards on 21 December 2026, so the pre-built receive
+spike and parser (`wawet_gps.py`, `test_gps_spike.py`) are exercisable against
+real hardware for the first time. The first on-board spike run captured **0
+NMEA sentences** in a 45 s window at 9600 baud with VGNSS_Ctrl (GPIO34) driven
+low, so reception is not yet proven; diagnostics are under way (carrier baud
+38400/115200 per the shipping note, power/wake-up sequencing, connector
+seating). Cold/warm TTFF and time-validity measurement (card 06) remain pending
+until sentences are received.
 
 ## Revisit gate
 

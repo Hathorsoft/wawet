@@ -169,8 +169,11 @@ attempt is refused (`0x05`); bonding key persistence (NVS) remains incomplete. T
 resistance is stronger but still must be **earned by testing** — the Drive-side
 button + OLED confirmation is now wired (commit `6530df5`: the number shows on
 the SSD1306 and the PRG button gates `gap_passkey` plus a single-use
-`owner_confirmed` flag), but full phone-pairing bench verification is pending,
-so ADR 0013's "earned not assumed" bar is not yet fully met. No new dependencies and
+`owner_confirmed` flag) and bench-verified at the radio level on 21 December
+2026 (a button press gated `gap_passkey`, the OLED and phone showed the same
+numeric-comparison number, and the link reached `enc=1 auth=1` / `BOND_BONDED`);
+the combined probe-app pair-command run remains optional next evidence, so
+ADR 0013's "earned not assumed" bar is met at the radio level. No new dependencies and
 no crypto change beyond HMAC constructions on the existing envelope. The wire
 protocol changed (56-byte frame, Nonce characteristic, statuses `0x04` pair-rejected
 and `0x05` not-encrypted), so
@@ -230,9 +233,13 @@ only from the PRG button (GPIO0) pressed while the LE-SC session number shows on
 the onboard SSD1306 OLED - the trusted-list add now requires the owner's
 confirmation action, not merely an open window; the phone-side confirmation
 remains demonstrated (the maintainer's deliberate Pair tap on the matching
-number). The driver is bench-smoke-verified; full phone-pairing verification is
-pending. Still open and blocking field deployment: integrity-protected NVS
+number). The driver is now **bench-verified at the radio level** (21 December 2026: a
+PRG-button press gated `gap_passkey`, the OLED and phone showed the same
+numeric-comparison number 850301, and the link reached `enc=1 auth=1` /
+`BOND_BONDED`; that run paired through Android settings, so the combined
+probe-app pair-command run remains optional next evidence). Still open and blocking field deployment: integrity-protected NVS
 bonding (tombstones and keys are RAM-only, so a stolen phone re-admits after
 reboot), the R3-07/08/09 design gaps and the D09 call. A field-deployment
-re-review should follow once NVS bonding is wired and R3-04's bench
-verification is complete.
+re-review should follow once NVS bonding is wired (R3-04's radio-level bench
+verification is complete on 21 December 2026; the combined probe-app run is
+optional).
