@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 (authenticated LE-SC + LE-SC-bound confirmation) and R3-04 (per-pairing owner confirmation) open; bonding key persistence (NVS), physical button wiring and numeric-comparison display integration remain open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 and R3-04 open; R3-03 resolved 21 Dec 2026 (commit `be4c197`): both harnesses force authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`) and the gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works downgrade); bench-proven end-to-end with a real phone as central - matching session numbers 936129 on both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`; R3-04's phone-side owner confirmation demonstrated by the maintainer's deliberate Pair tap; bonding key persistence (NVS), Drive-side button wiring and OLED numeric-comparison display integration remain open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -125,9 +125,18 @@ bench harnesses were updated to match.
   detects credential *substitution* but NOT a transparent *relay* MITM - a MITM
   forwarding the frame unchanged leaves both sides computing the same number from
   the same secret, so the owner's comparison passes while the MITM holds the
-  secret. Closing that axis requires binding the confirmation to the LE-SC pairing
-  session (or using BLE-native numeric comparison) and forcing authenticated
-  LE-SC (never `io=3`), so this is an open design decision, not a solved layer.
+  secret. **Resolved 21 Dec 2026 (commit `be4c197`):** the pairing layer now uses
+  BLE-native numeric comparison bound to the LE-SC session - both harnesses force
+  `io=1`/`mitm=True` (never `io=3`), print the stack-derived session number and
+  confirm it, and the gate requires an encrypted AND authenticated link (new
+  status `0x06` refuses a Just-Works downgrade). Bench-proven end-to-end with a
+  real phone as central: Android ran native numeric comparison, the number 936129
+  matched on both sides, the link reached enc=1 auth=1, and the pair frame
+  completed to `PERIPH_PAIRED` (result `0x00`). A transparent relay cannot
+  reproduce this - it would have to complete LE-SC itself and would present a
+  DIFFERENT session number than the owner's devices. Remaining: Drive-side OLED
+  display of the number plus the physical button (the bench auto-confirms on
+  serial as a stand-in).
 - D09 (persistent linkable `key_id`) remains a pre-release maintainer decision
   (F-06); key-id hygiene / rotation is open.
 
@@ -203,12 +212,21 @@ peripheral was rewired onto it; encryption + reassembly state reset on
 connect/disconnect (R3-02/R3-05); and the encryption gate moved ahead of op
 dispatch so every Command write requires an encrypted link and unknown ops are
 rejected, not acked (R3-06) - pinned by 16 host tests and bench-verified both ways.
-Still open and blocking field deployment: **R3-03 (high)** the gate enforces
-encryption but not authentication and the planned numeric-comparison confirmation
-is not LE-SC-bound (the relay-MITM axis - see the correction above); **R3-04
-(medium)** any in-range central can add itself during an open window with no
-per-pairing owner confirmation; plus integrity-protected NVS bonding (tombstones
+**Resolved 21 Dec 2026 (commit `be4c197`): R3-03 (high)** - both harnesses force
+authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`), the
+gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works
+downgrade), and the confirmation is BLE-native and bound to the LE-SC session;
+bench-proven end-to-end with a real phone as central (matching number 936129 on
+both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`); cleartext rejection
+(`0x05`) re-verified under the new gate. Board-to-board NC remains blocked by the
+central-role quirk (a board central never receives the passkey prompt) - the
+phone is the product central, so the bench now proves the product path.
+Still open and blocking field deployment: **R3-04 (medium)** - the phone-side
+owner confirmation is demonstrated (the maintainer's deliberate Pair tap on the
+matching number), but a production Drive still needs its own button + display
+confirmation per pairing, and the trusted-list add must require that confirmation
+rather than merely an open window; plus integrity-protected NVS bonding (tombstones
 and keys are RAM-only, so a stolen phone re-admits after reboot), button wiring,
 the numeric-comparison display decision, the R3-07/08/09 design gaps and the D09
-call. A field-deployment re-review should follow once R3-03/R3-04 are resolved and
-the button + NVS are wired.
+call. A field-deployment re-review should follow once R3-04's Drive-side
+confirmation, the button and NVS are wired.
