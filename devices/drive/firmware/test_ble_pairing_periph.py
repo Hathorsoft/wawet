@@ -29,6 +29,7 @@ import time
 
 import bluetooth
 from wawet_pairing import CONNECT_DOMAIN, PairingError, PairingManager
+from wawet_reassembly import PairReassembler, ReassemblyError
 from wawet_sec import KeyRegistry, _tag
 
 # IRQ event codes - not in the bluetooth module; defined as needed.
@@ -71,11 +72,10 @@ nonce_handle = None
 registry = KeyRegistry()
 pairing = PairingManager(registry, time.time, window_seconds=300, max_devices=8)
 
-# Reassembly state for the fragmented pair command (bench: a single in-flight
-# transfer; a production Drive would key this by connection and request id).
-pair_buf = bytearray()
-pair_total = 0
-pair_next = 0
+# Reassembly of the fragmented pair command, via the host-tested contract core
+# (round-3 R3-01). The bench is a single in-flight transfer; a production Drive
+# would key this by connection (round-3 R3-02).
+rs = PairReassembler(time.ticks_ms)
 
 # R2-01: link encryption state + in-RAM pairing-secret store. The stack queries
 # GET_SECRET/SET_SECRET during the LE-SC exchange; handling them is required for
@@ -131,52 +131,44 @@ def send_result(req_id, status):
 
 
 def handle_command(cmd):
-    global pair_buf, pair_total, pair_next
     if len(cmd) < 8:
         send_result(0, STATUS_BAD_FRAME)
         return
     op = cmd[1]
     req_id = (cmd[2] << 8) | cmd[3]
-    if op != OP_PAIR:
-        # Non-pair op (e.g. read-config): acknowledge, as the control stub does.
-        send_result(req_id, STATUS_OK)
-        return
-    # R2-01 fix: the pair secret must never travel cleartext. Refuse any pair
-    # command unless the BLE link is already encrypted (LE Secure Connections).
+    # R2-01 + R3-06: EVERY Command write requires an encrypted link (LE Secure
+    # Connections); the gate sits before op dispatch so no op rides cleartext.
     if not link_encrypted:
         print("PERIPH_PAIR_REJECTED", "link_not_encrypted")
         send_result(req_id, STATUS_NOT_ENCRYPTED)
         return
+    if op != OP_PAIR:
+        # R3-06: reject unknown ops rather than acking them over the wire.
+        print("PERIPH_UNKNOWN_OP", op)
+        send_result(req_id, STATUS_BAD_FRAME)
+        return
     total_len = (cmd[4] << 8) | cmd[5]
     offset = (cmd[6] << 8) | cmd[7]
     chunk = cmd[8:]
-    # First fragment (or a changed total) starts a fresh reassembly buffer.
-    if pair_total != total_len:
-        pair_buf = bytearray(total_len)
-        pair_total = total_len
-        pair_next = 0
-    if offset != pair_next:
-        print("PERIPH_FRAG_GAP", "got", offset, "expected", pair_next)
+    # R3-01: the contract core caps the total, bounds each fragment and enforces
+    # timeout/version/replay before anything is allocated or used.
+    try:
+        body = rs.feed(cmd[0], req_id, total_len, offset, chunk)
+    except ReassemblyError as exc:
+        print("PERIPH_REASSEMBLY_REJECTED", str(exc))
         send_result(req_id, STATUS_BAD_FRAME)
-        pair_total = 0
-        pair_next = 0
         return
-    pair_buf[offset : offset + len(chunk)] = chunk
-    pair_next += len(chunk)
-    print("PERIPH_FRAG", "offset", offset, "received", pair_next, "of", pair_total)
-    if pair_next < pair_total:
+    if body is None:
+        received, total = rs.progress()
+        print("PERIPH_FRAG", "offset", offset, "received", received, "of", total)
         return
-    if pair_total < PAIR_BODY_LEN:
-        print("PERIPH_BAD_TOTAL", pair_total)
+    if len(body) < PAIR_BODY_LEN:
+        print("PERIPH_BAD_TOTAL", len(body))
         send_result(req_id, STATUS_BAD_FRAME)
-        pair_total = 0
-        pair_next = 0
         return
-    key_id = bytes(pair_buf[:KEY_ID_LEN])
-    secret = bytes(pair_buf[KEY_ID_LEN : KEY_ID_LEN + SECRET_LEN])
-    nonce = bytes(pair_buf[KEY_ID_LEN + SECRET_LEN : PAIR_BODY_LEN])
-    pair_total = 0
-    pair_next = 0
+    key_id = body[:KEY_ID_LEN]
+    secret = body[KEY_ID_LEN : KEY_ID_LEN + SECRET_LEN]
+    nonce = body[KEY_ID_LEN + SECRET_LEN : PAIR_BODY_LEN]
     try:
         # Nonce-bound pair; a re-provision would need proof of the old secret.
         pairing.pair(key_id, secret, nonce, None)
@@ -204,10 +196,15 @@ def bt_irq(event, data):
     global conn_handle, link_encrypted
     if event == _IRQ_CENTRAL_CONNECT:
         conn_handle, _addr_type, _addr = data
+        # R3-05: fail closed on a fresh connection - never carry stale encryption
+        # state; R3-02: clear any pending reassembly.
+        link_encrypted = False
+        rs.reset()
         print("PERIPH_CONNECTED")
     elif event == _IRQ_CENTRAL_DISCONNECT:
         conn_handle = None
         link_encrypted = False
+        rs.reset()  # R3-02: disconnect clears pending reassembly state.
         print("PERIPH_DISCONNECTED")
     elif event == _IRQ_GATTS_WRITE:
         _conn, attr_handle = data
@@ -218,7 +215,9 @@ def bt_irq(event, data):
     elif event == _IRQ_ENCRYPTION_UPDATE:
         _ch, enc, _auth, _bonded, _key_size = data
         link_encrypted = bool(enc)
-        print("PERIPH_ENCRYPTION_UPDATE", "enc", enc)
+        # R3-03: log the LE-SC auth flag (the production gate must require enc
+        # AND auth; the bench runs Just Works, so auth stays 0 here).
+        print("PERIPH_ENCRYPTION_UPDATE", "enc", enc, "auth", _auth)
     elif event == _IRQ_GET_SECRET:
         sec_type, index, key = data
         result = _get_secret(sec_type, index, key)
