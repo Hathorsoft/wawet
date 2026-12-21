@@ -39,6 +39,11 @@ _IRQ_GATTS_WRITE = 3
 _IRQ_ENCRYPTION_UPDATE = 28
 _IRQ_GET_SECRET = 29
 _IRQ_SET_SECRET = 30
+_IRQ_PASSKEY_ACTION = 31
+
+# LE-SC passkey action value for numeric comparison (R3-03); the bluetooth
+# module does not export it - hardware-confirmed.
+_PASSKEY_ACTION_NUMERIC_COMPARISON = 4
 
 SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CAP_UUID = bluetooth.UUID("5e7c1001-6c7d-4c98-a278-1a7f2d34a001")
@@ -56,6 +61,7 @@ STATUS_LIST_FULL = 0x02
 STATUS_BAD_FRAME = 0x03
 STATUS_PAIR_REJECTED = 0x04
 STATUS_NOT_ENCRYPTED = 0x05
+STATUS_NOT_AUTHENTICATED = 0x06
 
 KEY_ID_LEN = 16
 SECRET_LEN = 32
@@ -82,6 +88,7 @@ rs = PairReassembler(time.ticks_ms)
 # pairing (and thus encryption) to complete. Bench keeps secrets in RAM; a
 # production Drive persists bonded keys to NVS/flash.
 link_encrypted = False
+link_authenticated = False
 _secret_store = {}
 _secret_lists = {}
 
@@ -142,6 +149,12 @@ def handle_command(cmd):
         print("PERIPH_PAIR_REJECTED", "link_not_encrypted")
         send_result(req_id, STATUS_NOT_ENCRYPTED)
         return
+    # R3-03: require an AUTHENTICATED link (LE-SC numeric comparison), not just
+    # encryption. A Just Works link (auth=0) is a pairing downgrade: refuse it.
+    if not link_authenticated:
+        print("PERIPH_PAIR_REJECTED", "link_not_authenticated")
+        send_result(req_id, STATUS_NOT_AUTHENTICATED)
+        return
     if op != OP_PAIR:
         # R3-06: reject unknown ops rather than acking them over the wire.
         print("PERIPH_UNKNOWN_OP", op)
@@ -193,17 +206,19 @@ def handle_command(cmd):
 
 
 def bt_irq(event, data):
-    global conn_handle, link_encrypted
+    global conn_handle, link_encrypted, link_authenticated
     if event == _IRQ_CENTRAL_CONNECT:
         conn_handle, _addr_type, _addr = data
         # R3-05: fail closed on a fresh connection - never carry stale encryption
         # state; R3-02: clear any pending reassembly.
         link_encrypted = False
+        link_authenticated = False
         rs.reset()
         print("PERIPH_CONNECTED")
     elif event == _IRQ_CENTRAL_DISCONNECT:
         conn_handle = None
         link_encrypted = False
+        link_authenticated = False
         rs.reset()  # R3-02: disconnect clears pending reassembly state.
         print("PERIPH_DISCONNECTED")
     elif event == _IRQ_GATTS_WRITE:
@@ -213,11 +228,23 @@ def bt_irq(event, data):
             print("PERIPH_GOT_CMD", cmd.hex())
             handle_command(cmd)
     elif event == _IRQ_ENCRYPTION_UPDATE:
-        _ch, enc, _auth, _bonded, _key_size = data
+        _ch, enc, auth, _bonded, _key_size = data
         link_encrypted = bool(enc)
-        # R3-03: log the LE-SC auth flag (the production gate must require enc
-        # AND auth; the bench runs Just Works, so auth stays 0 here).
-        print("PERIPH_ENCRYPTION_UPDATE", "enc", enc, "auth", _auth)
+        link_authenticated = bool(auth)
+        print("PERIPH_ENCRYPTION_UPDATE", "enc", enc, "auth", auth)
+    elif event == _IRQ_PASSKEY_ACTION:
+        _ch, action, passkey = data
+        if action == _PASSKEY_ACTION_NUMERIC_COMPARISON:
+            # R3-03: numeric comparison. The stack derives the 6-digit number
+            # from the LE-SC session, so it is bound to THIS pairing: a MITM
+            # impersonating either side would show a DIFFERENT number on the
+            # owner's two devices, and the owner rejects. The production Drive
+            # shows it on the OLED + waits for the owner's button; the bench
+            # prints it + auto-confirms (the physical button is the wiring step).
+            print("PERIPH_NC_NUMBER", passkey)
+            ble.gap_passkey(_ch, action, 1)
+        else:
+            print("PERIPH_PASSKEY_ACTION", "action", action, "passkey", passkey)
     elif event == _IRQ_GET_SECRET:
         sec_type, index, key = data
         result = _get_secret(sec_type, index, key)
@@ -233,12 +260,13 @@ def bt_irq(event, data):
 ble = bluetooth.BLE()
 ble.active(True)
 ble.config(gap_name="Wawet-Drive")
-# R2-01: require LE Secure Connections so the pair secret rides over an encrypted
-# link, never cleartext. Bench uses Just Works (io=3, mitm=False) because
-# board-to-board Numeric Comparison is blocked by the central-role PASSKEY quirk;
-# the product Drive pairs with the phone via authenticated Numeric Comparison
-# (Drive OLED shows the number, owner confirms with the button).
-ble.config(bond=False, mitm=False, le_secure=True, io=3)
+# R2-01 + R3-03: LE Secure Connections with MITM protection via authenticated
+# Numeric Comparison. io=1 (DisplayYesNo) + mitm=True makes the stack run
+# numeric comparison: the LE-SC session derives a 6-digit confirmation number,
+# shown on the Drive OLED for the owner to confirm with the button, so the pair
+# secret rides an encrypted AND authenticated link. The bench prints the number
+# + auto-confirms (the physical button/OLED is the wiring step).
+ble.config(bond=False, mitm=True, le_secure=True, io=1)
 
 # Register services BEFORE advertising (docs: advertising must be stopped first).
 handles = ble.gatts_register_services(
@@ -272,7 +300,9 @@ print("PERIPH_READY")
 
 # Bounded advertising window so the bench harness always exits cleanly after the
 # central has had time to pair (a production Drive would advertise until power-off).
-_window_end = time.ticks_ms() + 100000
+# Extended to 240 s for the phone bench: a human confirms the numeric comparison
+# on the phone, which needs more time than the board-to-board runs.
+_window_end = time.ticks_ms() + 240000
 while time.ticks_diff(time.ticks_ms(), _window_end) < 0:
     time.sleep_ms(200)
 print("PERIPH_WINDOW_END")

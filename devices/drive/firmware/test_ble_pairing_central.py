@@ -29,6 +29,11 @@ _IRQ_GATTC_NOTIFY = 18
 _IRQ_ENCRYPTION_UPDATE = 28
 _IRQ_GET_SECRET = 29
 _IRQ_SET_SECRET = 30
+_IRQ_PASSKEY_ACTION = 31
+
+# LE-SC passkey action value for numeric comparison (R3-03); not exported by
+# the bluetooth module - hardware-confirmed.
+_PASSKEY_ACTION_NUMERIC_COMPARISON = 4
 
 SVC_UUID = bluetooth.UUID("5e7c1000-6c7d-4c98-a278-1a7f2d34a001")
 CMD_UUID = bluetooth.UUID("5e7c1002-6c7d-4c98-a278-1a7f2d34a001")
@@ -61,6 +66,7 @@ frag_index = 0
 # R2-01: track link encryption + in-RAM pairing-secret store. The stack requires
 # GET_SECRET/SET_SECRET handling for the LE-SC exchange to complete.
 encrypted = False
+authenticated = False
 _secret_store = {}
 _secret_lists = {}
 
@@ -146,7 +152,7 @@ def check_result(d, via):
 
 def bt_irq(event, data):
     global state, conn, svc_start, svc_end, cmd_handle, res_handle, nonce_handle
-    global retry, result_ok, done, frag_index, window_nonce, encrypted
+    global retry, result_ok, done, frag_index, window_nonce, encrypted, authenticated
     if event == _IRQ_SCAN_RESULT:
         addr_type, addr, _adv_type, rssi, adv_data = data
         if state == "SCAN" and NAME in bytes(adv_data):
@@ -166,12 +172,23 @@ def bt_irq(event, data):
             print("CENTRAL_PAIR_ERR", exc)
         state = "PAIRING"
     elif event == _IRQ_ENCRYPTION_UPDATE:
-        _ch, enc, _auth, _bonded, _key_size = data
+        _ch, enc, auth, _bonded, _key_size = data
         encrypted = bool(enc)
-        print("CENTRAL_ENCRYPTION_UPDATE", "enc", enc)
+        authenticated = bool(auth)
+        print("CENTRAL_ENCRYPTION_UPDATE", "enc", enc, "auth", auth)
         if state == "PAIRING" and encrypted:
             ble.gattc_discover_services(conn, SVC_UUID)
             state = "DISCOVER_SERVICES"
+    elif event == _IRQ_PASSKEY_ACTION:
+        _ch, action, passkey = data
+        if action == _PASSKEY_ACTION_NUMERIC_COMPARISON:
+            # R3-03: numeric comparison - show the session-bound number and
+            # confirm (the bench auto-confirms; the product phone does this
+            # natively and the owner compares it with the Drive's display).
+            print("CENTRAL_NC_NUMBER", passkey)
+            ble.gap_passkey(_ch, action, 1)
+        else:
+            print("CENTRAL_PASSKEY_ACTION", "action", action, "passkey", passkey)
     elif event == _IRQ_GET_SECRET:
         sec_type, index, key = data
         result = _get_secret(sec_type, index, key)
@@ -244,10 +261,11 @@ def bt_irq(event, data):
 
 ble = bluetooth.BLE()
 ble.active(True)
-# R2-01: LE Secure Connections. Bench uses Just Works (board-to-board Numeric
-# Comparison is blocked by the central-role PASSKEY quirk); the product phone
-# pairs via authenticated numeric comparison natively.
-ble.config(bond=False, mitm=False, le_secure=True, io=3)
+# R2-01 + R3-03: LE Secure Connections with MITM protection via authenticated
+# Numeric Comparison (io=1 DisplayYesNo, mitm=True). The product phone pairs via
+# authenticated numeric comparison natively; this bench board plays that role and
+# auto-confirms the session-bound number.
+ble.config(bond=False, mitm=True, le_secure=True, io=1)
 ble.irq(bt_irq)
 print("CENTRAL_START")
 ble.gap_scan(20000, 160000, 80000)
