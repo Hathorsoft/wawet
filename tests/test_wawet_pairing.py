@@ -218,6 +218,37 @@ class PairingManagerTest(unittest.TestCase):
                 owner_confirmed=True,
             )
 
+    def test_pair_rejects_repeated_block_secret(self):
+        # R3-10: the entropy floor rejects a secret that is a short block
+        # repeated to fill the credential (block_len > 1), which the old
+        # all-equal-byte check missed - e.g. a 4-byte pattern repeated x8.
+        self.manager.open_window()
+        block = bytes([0x12, 0x34, 0x56, 0x78])
+        with self.assertRaises(self.pair_mod.PairingError) as ctx:
+            self.manager.pair(
+                self.kid1,
+                block * 8,  # 32 bytes: a 4-byte block repeated 8 times
+                self.manager.window_nonce(),
+                None,
+                owner_confirmed=True,
+            )
+        self.assertIn("entropy", str(ctx.exception))
+
+    def test_pair_accepts_varied_secret_no_false_positive(self):
+        # Precision guard: only an exact full-credential repetition is refused,
+        # so a CSPRNG-style varied secret (even one that happens to repeat a
+        # byte) is still accepted - no false positives on real keys.
+        self.manager.open_window()
+        secret = bytes(((i * 37 + 11) % 251) + 1 for i in range(32))
+        kid = self.manager.pair(
+            self.kid1,
+            secret,
+            self.manager.window_nonce(),
+            None,
+            owner_confirmed=True,
+        )
+        self.assertTrue(self.manager.is_paired(kid))
+
     def test_pair_rejects_wrong_length_secret(self):
         self.manager.open_window()
         with self.assertRaises(self.pair_mod.PairingError):

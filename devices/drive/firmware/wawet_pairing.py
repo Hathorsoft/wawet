@@ -148,13 +148,19 @@ class PairingManager:
     @staticmethod
     def _check_credential(key_id, secret):
         # Size + entropy floor: a declared credential must be well-formed and the
-        # secret must not be degenerate (all-equal bytes, which includes all-zero).
+        # secret must not be degenerate (all-equal bytes, or a short block repeated
+        # to fill the credential - R3-10).
         if type(key_id) is not bytes or len(key_id) != KEY_ID_SIZE:
             raise PairingError("key_id must be exactly %d bytes" % KEY_ID_SIZE)
         if type(secret) is not bytes or len(secret) != SECRET_SIZE:
             raise PairingError("secret must be exactly %d bytes" % SECRET_SIZE)
-        if secret == bytes([secret[0]]) * len(secret):
-            raise PairingError("secret has insufficient entropy")
+        # A CSPRNG secret is never an exact repetition (probability ~2^-240 for a
+        # 32-byte key), so this only refuses structured/low-entropy credentials and
+        # passes real keys. block_len=1 subsumes the old all-equal-byte check.
+        for block_len in (1, 2, 4, 8, 16):
+            if len(secret) % block_len == 0:
+                if secret[:block_len] * (len(secret) // block_len) == secret:
+                    raise PairingError("secret has insufficient entropy")
 
     def pair(self, key_id, secret, nonce, proof, owner_confirmed=False):
         """Pin an owner key while the window is open; returns the ``key_id``.
