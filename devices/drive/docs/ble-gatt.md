@@ -82,12 +82,15 @@ to that nonce so a captured credential cannot replay; re-provisioning an existin
 `key_id` requires a proof of the old secret (HMAC); and claiming the active session
 requires an authenticated single-use challenge. Rejection statuses on Result: `0x01`
 no window, `0x02` list full, `0x03` bad frame, `0x04` pair rejected (stale nonce /
-missing proof / tombstoned / low entropy). Proven board-to-board (a positive bench
+missing proof / tombstoned / low entropy), and `0x05` not encrypted (the pair frame
+arrived over a cleartext link; the R2-01 encryption gate refuses it). Proven
+board-to-board (a positive bench
 plus a negative bench including stale-nonce rejection). The physical GPIO button is
-not wired (the benches simulate it via `open_window()`), BLE link-layer
-bonding/encryption is not yet enabled (the nonce/proof binding is the current
-defence), and a maintainer-proposed numeric-comparison confirmation (Drive OLED +
-phone show the same number) is future work. The LoRa command path keeps its
+not wired (the benches simulate it via `open_window()`). BLE LE Secure Connections
+encryption is now enabled and gates pairing (the Drive refuses a cleartext pair
+frame with `0x05`, bench-proven both ways - ADR 0014); bonded-key persistence (NVS)
+is still incomplete, and a maintainer-proposed numeric-comparison confirmation
+(Drive OLED + phone show the same number) is future work. The LoRa command path keeps its
 pre-provisioned MVP bench keys; this is the BLE control-channel ownership flow (D07).
 
 **EMPIRICAL FINDING (corrected, 19 December 2026, Wawet-7288, BLE advertising

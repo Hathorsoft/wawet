@@ -151,10 +151,11 @@ Works"; a maintainer-proposed numeric-comparison confirmation (the Heltec OLED a
 the phone show the same number) is future work.
 
 The module imports nothing board-specific (registry + clock injected), so it is
-host-testable exactly like the app core: `tests/test_wawet_pairing.py` (41 tests)
+host-testable exactly like the app core: `tests/test_wawet_pairing.py` (50 tests)
 covers the window, nonce freshness, authenticated pair/connect, handover,
-last-active default, the credential entropy floor, unpair/tombstone, and one
-regression pin per remediated adversarial finding.
+last-active default, the credential entropy floor, unpair/tombstone, the
+numeric-comparison derivation, and one regression pin per remediated adversarial
+finding.
 
 The button and BLE GATT service are hardware seams (the maintainer confirmed the
 deliberate button press *is* the confirmation — no stationary/motion check is
@@ -171,6 +172,15 @@ paths are proven too: `test_ble_pairing_neg_periph.py` /
 each rejected board-to-board (20 Dec 2026, `NEG_DONE all_ok True`). A MicroPython
 incompatibility surfaced by the first hardware run (`bytes.count(int)` in the
 entropy floor) was fixed and re-verified.
+
+Since 21 Dec 2026 the pair exchange also rides a **BLE LE Secure Connections
+encrypted link** (R2-01): the peripheral tracks link encryption and refuses a pair
+frame over a cleartext link with status `0x05`; the central pairs before any GATT
+traffic. Proven both ways — encrypted → paired (`0x00`); cleartext → rejected
+(`0x05`, via `test_ble_enc_neg_central.py`, `BLE_ENC_NEG_EXIT 0`). The bench pairs
+Just Works (board-to-board numeric comparison is blocked by a central-role quirk);
+the product pairs authenticated via the phone. Bonded-key persistence (NVS) is the
+remaining step before field deployment.
 
 ## Device constraint discovered
 

@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02, R2-01 (cleartext secret) open pending the BLE-encryption decision; physical button wiring and numeric-comparison display integration open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; bonding key persistence (NVS), physical button wiring and numeric-comparison display integration open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -47,6 +47,16 @@ nonce-bound credential, and the peripheral pins the key and activates it
 all pass (`NEG_DONE all_ok True`). A MicroPython incompatibility surfaced by the
 first hardware run (`bytes.count(int)` in the entropy floor) was fixed and
 re-verified.
+
+**FACT (bench, 21 Dec 2026): R2-01 (cleartext pair secret) is closed by BLE LE
+Secure Connections encryption gating.** The Drive tracks link-encryption state and
+refuses any cleartext pair frame with a new status `0x05` (not encrypted); the
+central pairs before any GATT traffic, so the secret only ever rides the ciphertext.
+Bench-proven both ways: encrypted link -> pair succeeds (`PERIPH_PAIRED … active
+True`, status `0x00`); cleartext link -> pair rejected (`PERIPH_PAIR_REJECTED
+link_not_encrypted`, status `0x05`, `BLE_ENC_NEG_EXIT 0`). Bench uses Just Works
+(board-to-board numeric comparison is blocked by a central-role PASSKEY quirk); the
+product Drive pairs with the phone via authenticated numeric comparison.
 
 **DESIGN INPUT (maintainer, 20 Dec 2026):** numeric-comparison confirmation — the
 Drive (the Heltec board has an onboard SSD1306 OLED) and the phone display the
@@ -97,15 +107,15 @@ bench harnesses were updated to match.
 
 - The window deadline still uses the injected `clock`; production must inject a
   **monotonic** source (F-04 is a wiring requirement).
-- **BLE link-layer encryption/bonding is not enabled in the stub, and this is
-  the dominant residual risk (round-2 review R2-01, high).** The pair frame
-  carries the owner's secret in cleartext, so a *passive* in-range observer during
-  any open window captures the secret itself; nonce/proof binding stops a captured
-  *frame* replaying but cannot defend against a holder of the captured secret
-  (numeric comparison does not close this either - a passive sniff sits outside the
-  human loop). Closing R2-01 needs BLE bonding/encryption (or Drive-issued or
-  asymmetric secrets); treat it as **blocking before field deployment** (revisit
-  gate) unless the maintainer explicitly accepts the residual.
+- **BLE link-layer encryption now gates pairing (round-2 R2-01, resolved 21 Dec
+  2026); bonding key persistence remains.** The Drive requires an LE Secure
+  Connections encrypted link before it accepts a pair command: it tracks encryption
+  state and refuses a cleartext pair frame with a new status `0x05`, and the central
+  pairs before any GATT traffic so the secret only ever rides the ciphertext.
+  Bench-proven both ways (encrypted -> paired `0x00`; cleartext -> rejected `0x05`),
+  closing R2-01's passive-capture exposure. What remains: bonded-key persistence —
+  the bench holds keys in RAM, but a production Drive must persist them to NVS/flash
+  so keys survive a power cycle and reconnects skip re-pairing.
 - The remote window-opener (op `0x10`) exists **only** in the committed test
   harness and must never reach a production build (F-07).
 - Numeric-comparison confirmation (the maintainer design input above): the
@@ -136,15 +146,17 @@ bench harnesses were updated to match.
 The button+window now bounds *opportunity* and the authenticated exchange bounds
 *identity*: an in-range attacker without the victim's secret can neither replay a
 captured credential nor overwrite a trusted identity nor claim a session. That
-bound holds only while the secret stays secret - the pair frame carries it
-cleartext, so a passive in-range capture during a window (R2-01) hands the
-attacker the identity itself; see the revisit gate. The MITM
+bound holds only while the secret stays secret - the pair frame now rides an
+LE Secure Connections encrypted link (R2-01 resolved 21 Dec 2026), so a passive
+in-range observer no longer captures the secret in cleartext and a cleartext pair
+attempt is refused (`0x05`); bonding key persistence (NVS) remains incomplete. The MITM
 resistance is stronger but still must be **earned by testing** — the physical
 button is not wired and the numeric-comparison confirmation is derived but not
 yet wired into the flow (display integration pending), so ADR 0013's "earned not
 assumed" bar is not yet fully met. No new dependencies and
 no crypto change beyond HMAC constructions on the existing envelope. The wire
-protocol changed (56-byte frame, Nonce characteristic, status `0x04`), so
+protocol changed (56-byte frame, Nonce characteristic, statuses `0x04` pair-rejected
+and `0x05` not-encrypted), so
 `ble-gatt.md` and the bench harnesses were updated to match. Key-id hygiene / D09
 linkability and lost-owner recovery (D10) remain open.
 
@@ -162,3 +174,10 @@ injection R2-04, test-harness window-opener R2-05, status oracle R2-06, registry
 rotate/pin seams R2-03/R2-07, rotation-rate R2-08) or the known pre-release D09
 call (R2-09). The D09 key-hygiene decision must be made before any release that
 pairs more than one Drive per phone.
+
+**Resolved 21 Dec 2026:** R2-01's headline (cleartext pair secret) is closed by BLE
+LE Secure Connections encryption gating - the Drive refuses a cleartext pair frame
+(`0x05`), bench-proven both ways - so the blocking condition for cleartext capture
+is met. Remaining before field deployment: bonding key persistence (NVS), physical
+button wiring, numeric-comparison display integration, plus the low/info residuals
+(R2-03..R2-08) and the D09 call (R2-09).
