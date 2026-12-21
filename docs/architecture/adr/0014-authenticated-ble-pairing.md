@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; bonding key persistence (NVS), physical button wiring and numeric-comparison display integration open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 (authenticated LE-SC + LE-SC-bound confirmation) and R3-04 (per-pairing owner confirmation) open; bonding key persistence (NVS), physical button wiring and numeric-comparison display integration remain open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -120,9 +120,14 @@ bench harnesses were updated to match.
   harness and must never reach a production build (F-07).
 - Numeric-comparison confirmation (the maintainer design input above): the
   derivation (`confirmation_number`) is implemented and host-tested; display
-  integration and flow wiring remain and require the Drive display decision, and
-  its full MITM value requires BLE link-layer encryption (the secret must not be
-  exposed on the air).
+  integration and flow wiring remain and require the Drive display decision.
+  **Round-3 correction (R3-03):** the app-secret-derived `confirmation_number`
+  detects credential *substitution* but NOT a transparent *relay* MITM - a MITM
+  forwarding the frame unchanged leaves both sides computing the same number from
+  the same secret, so the owner's comparison passes while the MITM holds the
+  secret. Closing that axis requires binding the confirmation to the LE-SC pairing
+  session (or using BLE-native numeric comparison) and forcing authenticated
+  LE-SC (never `io=3`), so this is an open design decision, not a solved layer.
 - D09 (persistent linkable `key_id`) remains a pre-release maintainer decision
   (F-06); key-id hygiene / rotation is open.
 
@@ -181,3 +186,29 @@ LE Secure Connections encryption gating - the Drive refuses a cleartext pair fra
 is met. Remaining before field deployment: bonding key persistence (NVS), physical
 button wiring, numeric-comparison display integration, plus the low/info residuals
 (R2-03..R2-08) and the D09 call (R2-09).
+
+**Round-3 review 21 Dec 2026:** an independent adversarial re-review (fresh
+context) returned **fail_closed**. It independently reproduced both R2-01 bench
+proofs on the physical boards and found **no gate bypass for passive capture** -
+R2-01 is verified closed, as are F-01/F-02. The fail_closed is driven by new
+findings beyond R2-01. **R3-01 (high)** - pair-reassembly memory/bounds DoS: the
+inline reassembly allocated an uncapped attacker-controlled `total_len` (up to
+64 KB), grew the buffer past its allocation on oversized fragments, and had no
+timeout/replay/disconnect-clear, reachable over a Just Works encrypted link (link
+layer pairing needs no button). **Fixed 21 Dec 2026 (commit `2dc96e3`):** a
+host-tested `PairReassembler` contract core now enforces the `ble-gatt.md` bounds
+(cap 512 before allocating, bounded fragments, contiguous offsets, version check,
+5 s timeout, completed-`req_id` replay rejection, disconnect/error clear); the
+peripheral was rewired onto it; encryption + reassembly state reset on
+connect/disconnect (R3-02/R3-05); and the encryption gate moved ahead of op
+dispatch so every Command write requires an encrypted link and unknown ops are
+rejected, not acked (R3-06) - pinned by 16 host tests and bench-verified both ways.
+Still open and blocking field deployment: **R3-03 (high)** the gate enforces
+encryption but not authentication and the planned numeric-comparison confirmation
+is not LE-SC-bound (the relay-MITM axis - see the correction above); **R3-04
+(medium)** any in-range central can add itself during an open window with no
+per-pairing owner confirmation; plus integrity-protected NVS bonding (tombstones
+and keys are RAM-only, so a stolen phone re-admits after reboot), button wiring,
+the numeric-comparison display decision, the R3-07/08/09 design gaps and the D09
+call. A field-deployment re-review should follow once R3-03/R3-04 are resolved and
+the button + NVS are wired.
