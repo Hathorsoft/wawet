@@ -21,8 +21,9 @@ real peripherals:
   ``GnssLocationProvider``/``PhoneLocationProvider``), which plugs into this
   seam with no app-core edit. ``NoLocation`` is the default: with no fresh fix
   a report is withheld, never invented (requirement D03).
-* Tactile UI and power management (cards 10, 11) are future seams; their designs
-  are unsettled, so this core does not pre-commit them. BLE pairing/ownership
+* The prototype tactile UI consumes this core through ``report()`` and
+  ``relevant_alerts()``. Final tactile and power design remain under cards 10
+  and 11. BLE pairing/ownership
   (card 16) is no longer unsettled: it has its own authenticated policy core
   (``wawet_pairing``, ADR 0013/0014), kept separate from this LoRa app core.
 
@@ -34,6 +35,7 @@ flood/expiry work. No crypto happens here: the envelope (``wawet_sec``) owns
 authenticity; replay/flood guards are a host-ingest concern, absent on-device.
 """
 
+import math
 from os import urandom
 
 from wawet_proto import ProtocolError, RoadEvent
@@ -215,11 +217,51 @@ class DriveApp:
     def alerts(self):
         """Stored (unexpired) events, oldest first.
 
-        Relevance/distance filtering is a later refinement (host geo); the core
-        keeps the bounded store.
+        Use ``relevant_alerts()`` for presentation.
         """
         self.prune()
         return [entry[0] for entry in self.events.values()]
+
+    def relevant_alerts(self):
+        """Return known, unexpired events relevant to the current fresh fix."""
+        events = self.alerts()
+        fix = self.location.fix()
+        if fix is None or not fix.fresh:
+            return []
+        lat, lon, heading = fix.latitude_e5, fix.longitude_e5, fix.heading_cdeg
+        if (
+            type(lat) is not int
+            or not -9000000 <= lat <= 9000000
+            or type(lon) is not int
+            or not -18000000 <= lon <= 18000000
+            or type(heading) is not int
+            or not 0 <= heading < 36000
+        ):
+            return []
+        lat, lon, heading = lat / 100000, lon / 100000, heading / 100
+        p1 = math.radians(lat)
+        result = []
+        for event in events:
+            if event.category not in (1, 2, 3):
+                continue
+            p2 = math.radians(event.latitude_e5 / 100000)
+            dl = math.radians(event.longitude_e5 / 100000 - lon)
+            dp = p2 - p1
+            a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+            distance = 12742000 * math.asin(math.sqrt(min(1, max(0, a))))
+            if distance > event.radius_m:
+                continue
+            if event.heading_cdeg is not None:
+                if abs((heading - event.heading_cdeg / 100 + 180) % 360 - 180) > 60:
+                    continue
+            if distance > 25:
+                east = math.sin(dl) * math.cos(p2)
+                north = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+                bearing = math.degrees(math.atan2(east, north)) % 360
+                if abs((heading - bearing + 180) % 360 - 180) > 90:
+                    continue
+            result.append(event)
+        return result
 
     def run(self, max_steps=None, pace=None):
         """Poll loop. ``pace`` runs after each step (board low-power pacing);

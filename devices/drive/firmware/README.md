@@ -307,3 +307,45 @@ Pairing-state persistence (host-only):
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,
 and so bench boards can verify each other.
+## Three-board Drive demo
+
+The A04 bench runner uses synthetic coordinates and the existing LoRa bearer.
+Only A can be armed. The PRG button sends a generic road hazard and the OLED
+reports the send result. B is 111 m south of A facing north. In separate passes,
+C is either next to B facing south or over 3 km away. The report radius is
+1.5 km and its lifetime is 15 seconds. All compatible in-range boards can
+receive the frame. The OLED only presents relevant, unexpired reports.
+
+1. On the stationary reviewed bench setup, copy the runner and its modules
+   to each board from this directory. Use each board's actual serial port.
+
+   ```sh
+   mpremote connect PORT fs cp three_board_demo.py wawet_ui.py wawet_display.py wawet_app.py wawet_proto.py wawet_sec.py wawet_lora.py :
+   ```
+
+2. Synchronize the boards' UTC clocks using `mpremote connect PORT rtc --set`
+   on each board. The runner takes event timestamps from the board clock.
+   Start B and C in separate sessions, checking their `READY` timestamps.
+
+   ```sh
+   mpremote connect B_PORT exec "from three_board_demo import run; run('B')"
+   mpremote connect C_PORT exec "from three_board_demo import run; run('C_opposite')"
+   ```
+
+3. Start the sender and wait for `READY` on all three boards before pressing
+   and holding A's PRG button once.
+
+   ```sh
+   mpremote connect A_PORT exec "from three_board_demo import run; run('A', transmit=True)"
+   ```
+
+4. Record A's send feedback and final `sent` counter, B's alert and return to
+   `No alerts` after expiry, and C's unchanged OLED with a positive receive
+   counter. Repeat with C in role `C_far`. Run A in role `A_stale` without
+   transmit arming and verify that a press shows `No fix: withheld` with a
+   zero send count. The runs stop after 90 seconds by default.
+
+The host regression test in `tests/test_wawet_ui_host.py` passes the encoded
+report between all three real application instances over queue-backed radios.
+It also checks movement into relevance and duplicate and expired delivery.
+The physical OLED/RF run and a repeat using a live onboard fix are pending.
