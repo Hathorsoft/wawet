@@ -61,7 +61,8 @@ fix, so phone location covers indoor development while GNSS covers vehicle use.
 Location hybrid + NVS persistence are code-complete host-side. The next Phase 1
 work is **finishing BLE pairing (card 16)**: the R3-08 re-pair and R3-09
 authenticated-connect **wire protocols** and the **op 0x03–0x07 wire bodies** are
-wire-contract design decisions to settle (options doc), then the GPIO0 button
+wire-contract design decisions to settle (options drafted in
+`devices/drive/docs/ble-wire-contracts-options.md`), then the GPIO0 button
 wiring + board `FileStore`/op-0x03 wiring land with the production BLE app.
 
 ## Deferred (not indoor / post-MVP)

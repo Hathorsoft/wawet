@@ -40,8 +40,11 @@ pairing section), 0x03 supply fresh location/time, 0x04 submit event envelope,
 stationary configuration change, 0x80 result.
 Only 0x04 has a body specified now (the exact 38-byte v1 envelope). Other command
 bodies and the result format remain reserved pending the firmware prototype;
-unsupported commands must be rejected, not guessed. This is therefore a draft
-GATT design, not a complete production control protocol.
+unsupported commands must be rejected, not guessed. The open wire-contract
+decisions (re-pair proof transport, the authenticated-connect protocol, the op
+0x03 body and the result format) are laid out as options with recommendations in
+`ble-wire-contracts-options.md` (22 December 2026), awaiting maintainer decision.
+This is therefore a draft GATT design, not a complete production control protocol.
 
 Pairing/control questions: a no-display product needs tested authenticated
 out-of-band provisioning or another suitable mechanism. Do not label “Just Works”
