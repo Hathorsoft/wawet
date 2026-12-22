@@ -101,11 +101,15 @@ mated separately).
 Window-run #1 (card 06) added field evidence that GNSS fix acquisition needs good
 sky view: at a window, satellites in view rose from 0-2 (indoors) to 6 and C/N0
 max rose from 26 to 44 dB-Hz, but only two satellites cleared 35 dB-Hz, so no fix
-was acquired and the report was withheld per D03 rather than invented. The
-maintainer re-confirmed the GNSS-primary direction on 22 December 2026: the Drive
-is a vehicle device with sky view in normal use (driving, parked outdoors), so
-GNSS serves the core case; deep-indoor no-fix is handled by D03 withholding, with
-phone location remaining the hybrid fallback per the revisit gate below.
+was acquired and the report was withheld per D03 rather than invented. The maintainer clarified the selection on 22 December 2026: use both onboard GNSS
+and phone location, adopting whichever provides the best available fix. The Drive
+is a vehicle device with sky view in normal use (driving, parked outdoors), where
+onboard GNSS gives precise fixes; indoors or where the vehicle blocks signal,
+phone location (WiFi/cell-based, coarser than a GNSS fix) keeps located reporting
+and development alive. Where neither source has a fresh fix, D03 withholds the
+report rather than inventing one. This best-of-both hybrid is the improvement path
+ADR 0007 anticipated; the phone stays optional so D02 standalone operation is
+preserved.
 Open-question priority 3's direction is confirmed but stays open pending
 fix/TTFF/accuracy/BOM evidence (card 06). No gate was flipped and no card was
 closed by this re-confirmation.
