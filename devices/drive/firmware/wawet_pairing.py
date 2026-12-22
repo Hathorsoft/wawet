@@ -42,6 +42,7 @@ Session policy owned here:
 from os import urandom
 
 from wawet_sec import KEY_ID_SIZE, SECRET_SIZE, _compare_digest, _tag
+from wawet_store import decode_state, encode_state
 
 # Domain separators bind each proof to its own context, so a pairing proof can
 # never be reused as a connect proof (or vice versa).
@@ -100,9 +101,10 @@ class PairingManager:
         "_window_nonce",
         "_connect_challenge",
         "_tombstones",
+        "_store",
     )
 
-    def __init__(self, registry, clock, window_seconds=30, max_devices=8):
+    def __init__(self, registry, clock, window_seconds=30, max_devices=8, store=None):
         if window_seconds < 0:
             raise ValueError("window_seconds must be non-negative")
         if max_devices < 1:
@@ -118,6 +120,62 @@ class PairingManager:
         self._window_nonce = None  # fresh randomness per window (replay defence)
         self._connect_challenge = None  # single-use session-claim challenge
         self._tombstones = set()  # key_ids durably excluded by unpair
+        self._store = store  # optional durable store (wawet_store); None = RAM only
+        if store is not None:
+            self._load()
+
+    # --- persistence (NVS / flash): survive a reboot, stay paired ---
+
+    def export_state(self):
+        """A serialisable snapshot of the durable pairing state (wawet_store).
+
+        Excludes the ephemeral slots: no active session, no open window, no
+        pending connect challenge. The registry's pinned secrets and retired ids
+        are included, so a restored Drive keeps verifying its phones.
+        """
+        secrets, retired = self.registry.export()
+        return {
+            "secrets": secrets,
+            "retired": retired,
+            "devices": list(self._devices.items()),
+            "last_active": self._last_active,
+            "tombstones": list(self._tombstones),
+        }
+
+    def import_state(self, state):
+        """Restore durable state from :meth:`export_state` (wawet_store).
+
+        The ephemeral slots stay closed: a restored Drive has no active session
+        until a phone re-authenticates, and no open window until a button press.
+        """
+        self.registry.import_(state.get("secrets", []), state.get("retired", []))
+        devices = state.get("devices", [])
+        self._devices = {bytes(key_id): paired_at for key_id, paired_at in devices}
+        self._last_active = state.get("last_active")
+        self._tombstones = set(bytes(key_id) for key_id in state.get("tombstones", []))
+        self._active = None
+
+    def _save(self):
+        if self._store is None:
+            return
+        self._store.write(encode_state(self.export_state()))
+
+    def _load(self):
+        if self._store is None:
+            return
+        data = self._store.read()
+        if data is None:
+            return
+        try:
+            self.import_state(decode_state(data))
+        except (ValueError, KeyError, TypeError):
+            # A corrupt or foreign blob must never brick the Drive: fall back to
+            # a fresh (empty) state rather than propagating out of boot.
+            self.registry.import_([], [])
+            self._devices = {}
+            self._last_active = None
+            self._tombstones = set()
+            self._active = None
 
     # --- pairing window (the deliberate button press) ---
 
@@ -208,12 +266,14 @@ class PairingManager:
                 raise PairingError("re-pair requires proof of the old secret")
             self.registry.pin(key_id, secret)  # refresh the secret under proof
             self._devices[key_id] = self.clock()
+            self._save()
             return key_id
         # New key: the cap guards additions; the nonce already proved freshness.
         if len(self._devices) >= self.max_devices:
             raise PairingError("trusted-phone list is full")
         self.registry.pin(key_id, secret)
         self._devices[key_id] = self.clock()
+        self._save()
         return key_id
 
     # --- session: one active phone, handover, last-active default ---
@@ -250,6 +310,7 @@ class PairingManager:
         self._active = key_id
         self._last_active = key_id
         self._connect_challenge = None  # single use
+        self._save()
         return key_id
 
     def disconnect(self, key_id=None):
@@ -295,3 +356,4 @@ class PairingManager:
             self._active = None
         if self._last_active == key_id:
             self._last_active = None
+        self._save()

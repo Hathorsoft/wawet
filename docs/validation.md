@@ -863,5 +863,21 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   green at 298 tests. Board integration (UART feed + running-app wiring) and the
   op-0x03 wire body land with the module's physical validation (card 06) and the
   BLE control path; no RF transmitted and no gate flipped by this change.
+- **Pairing-state persistence implemented (card 16 / NVS seam):** the durable
+  pairing state now has a persistence seam - `wawet_store.py` (encode/decode +
+  `MemoryStore`/`FileStore`) plus `PairingManager.export_state/import_state` and
+  `KeyRegistry.export/import_` - so a reboot restores the trusted-phone list,
+  pinned owner secrets, tombstones and the last-active default instead of
+  forgetting every pairing (the car-stereo promise). Saves fire after pair /
+  connect / unpair; the ephemeral session, window and challenge slots are
+  deliberately not persisted, and a corrupt or foreign blob fails safe to a fresh
+  state rather than bricking the Drive. Secrets are stored in the clear on flash
+  - the accepted MVP/bench tradeoff (physical flash access required to read
+  them); production should add ESP32 flash encryption or a non-persisting
+  provisioning model. Host-tested by `tests/test_wawet_store_host.py` (15 tests:
+  serialisation round-trip, fail-safe, end-to-end pair-once-stay-paired restore,
+  registry export/import). Repo gate green at 313 tests. Board `FileStore`
+  wiring lands with the production BLE/pairing firmware; no RF transmitted and no
+  gate flipped by this change.
 
 No gate was flipped and no card was marked complete by this work.

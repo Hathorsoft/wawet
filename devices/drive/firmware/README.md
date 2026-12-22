@@ -109,6 +109,32 @@ module's physical validation (card 06) and the BLE control path; no onboard fix
 has been acquired on hardware yet (sky view), so the GNSS source is
 host-validated only for now.
 
+## Pairing-state persistence (NVS / flash)
+
+`wawet_store.py` is the durability seam behind `wawet_pairing.PairingManager`:
+owner credentials and the trusted-phone list are snapshotted to a store and
+restored on boot, so a reboot keeps the owner paired (the car-stereo promise)
+instead of forgetting every pairing. `PairingManager` takes an optional `store`
+(a `read()`/`write()` object) and saves after every durable change (pair,
+connect, unpair); `KeyRegistry` gained `export()`/`import_()` so the pinned
+secrets ride along.
+
+* `encode_state`/`decode_state` serialise the pairing state to a simple
+  line-based text blob (hex key ids/secrets) - no pickle, no struct.
+* `MemoryStore` is the host-test backend; `FileStore` is the board backend (one
+  flash file). A corrupt or foreign blob fails safe to a fresh state, never
+  bricks the Drive.
+* The ephemeral slots (active session, open window, connect challenge) are
+  deliberately **not** persisted: a restored Drive has no session until a phone
+  re-authenticates.
+
+Security note: secrets are stored in the clear on flash - the accepted MVP/bench
+tradeoff (reading them needs physical flash access). Production should pair this
+with ESP32 flash encryption or a provisioning model that never persists raw owner
+secrets. Board wiring (a `FileStore` in the running app) lands with the
+production BLE/pairing firmware; host-tested by
+`tests/test_wawet_store_host.py` (15 tests).
+
 ## GPS/NMEA receive core (pre-built; module fitted 21 December, reception proven)
 
 `wawet_gps.py` is a dependency-free NMEA-0183 receive core for the card 06
@@ -270,6 +296,13 @@ Location hybrid (host-only; no board harness yet):
    (20 tests). The hybrid is pure Python behind the app's `LocationProvider`
    seam; board integration (UART feed + running-app wiring) lands with the
    module's physical validation (card 06).
+
+Pairing-state persistence (host-only):
+
+1. `python -m unittest tests.test_wawet_store_host` (15 tests) - covered by the
+   repo gate. Serialisation round-trip, fail-safe on corrupt blobs, and the
+   end-to-end "pair once, stay paired across a reboot" restore. Board `FileStore`
+   wiring lands with the production BLE/pairing firmware.
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,

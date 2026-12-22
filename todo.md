@@ -22,17 +22,23 @@ fix, so phone location covers indoor development while GNSS covers vehicle use.
 ### Phase 1 · Foundations (unblock phone + location)
 
 - [ ] **Finish BLE pairing / ownership (card 16)** — bench-only, no sky view:
-  - NVS persistence of bonded keys (RAM-only today) — required before field deployment.
+  - NVS persistence of bonded keys — **done host-side** (`wawet_store.py` +
+    `PairingManager`/`KeyRegistry` seams; 15 tests, gate 313). Board `FileStore`
+    wiring deferred to the production BLE/pairing firmware.
   - Re-pair proof (R3-08): protocol design + fragmentation.
   - Authenticated connect (R3-09): wire protocol for the Drive-issued challenge.
   - Physical GPIO0 button → opens the pairing window (button already proven on GPIO0).
   - Remaining BLE control ops 0x03–0x07 (only 0x01/0x02 exist today).
-- [ ] **Location hybrid (card 06)** — best-of-both selection:
-  - `LocationProvider` adapter over `NmeaParser` (onboard GNSS) — build + host-test
-    against simulated NMEA now; physical-fix validation deferred to the sky-view step.
-  - Phone-location ingest seam over BLE (needs a paired phone → card 16).
-  - Selection logic: adopt the best available fix (freshness + accuracy aware);
-    withhold per D03 when neither source is fresh.
+- [x] **Location hybrid (card 06)** — best-of-both selection — **code done
+  host-side** (`wawet_location.py`; 20 tests); card 06 stays open for physical
+  fix/TTFF/accuracy evidence:
+  - [x] `LocationProvider` adapter over `NmeaParser` (onboard GNSS) — built +
+    host-tested against simulated NMEA; physical-fix validation deferred to the
+    sky-view step.
+  - [~] Phone-location ingest seam — `PhoneLocationProvider` exists (the op 0x03
+    ingest point); the BLE op 0x03 wire body + paired-phone flow land with card 16.
+  - [x] Selection logic — `LocationSelector` adopts the best available fix
+    (preference order, freshness-aware); withholds per D03 when neither is fresh.
 
 ### Phase 2 · Integration (build the device)
 
@@ -52,9 +58,11 @@ fix, so phone location covers indoor development while GNSS covers vehicle use.
 
 ## Recommended first step
 
-Phase 1's **location-hybrid selection logic + adapters** — fully host-testable
-indoors and implements the fresh ADR 0012 decision. BLE-pairing finish runs
-alongside, since phone-location ingest needs a paired phone.
+Location hybrid + NVS persistence are code-complete host-side. The next Phase 1
+work is **finishing BLE pairing (card 16)**: the R3-08 re-pair and R3-09
+authenticated-connect **wire protocols** and the **op 0x03–0x07 wire bodies** are
+wire-contract design decisions to settle (options doc), then the GPIO0 button
+wiring + board `FileStore`/op-0x03 wiring land with the production BLE app.
 
 ## Deferred (not indoor / post-MVP)
 

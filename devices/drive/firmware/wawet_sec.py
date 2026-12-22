@@ -167,6 +167,30 @@ class KeyRegistry:
             raise IntegrityError("cannot rotate an unknown key")
         self._secrets[key_id] = new_secret
 
+    def export(self):
+        """A serialisable snapshot for persistence (see ``wawet_store``): the
+        pinned ``(key_id, secret)`` pairs and the retired-id list."""
+        return list(self._secrets.items()), list(self._retired)
+
+    def import_(self, secrets, retired):
+        """Restore state from :meth:`export`, replacing the current contents.
+
+        Fail-closed on malformed credentials so a corrupt flash blob can never
+        poison the trust anchor.
+        """
+        restored = {}
+        for key_id, secret in secrets:
+            if len(key_id) != KEY_ID_SIZE or len(secret) != SECRET_SIZE:
+                raise IntegrityError("persisted credential has the wrong length")
+            restored[bytes(key_id)] = bytes(secret)
+        retired_ids = set()
+        for key_id in retired:
+            if len(key_id) != KEY_ID_SIZE:
+                raise IntegrityError("persisted retired id has the wrong length")
+            retired_ids.add(bytes(key_id))
+        self._secrets = restored
+        self._retired = retired_ids
+
     def __len__(self):
         return len(self._secrets)
 
