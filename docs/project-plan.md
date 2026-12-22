@@ -7,7 +7,9 @@ completed on the same date; research is now committed at `ae4ba6e` and `e42ae0e`
 One maintainer, working in free time. This is a dependency-led sequence, **not a dated delivery
 schedule or an effort estimate**. There are no deadlines or purchasing commitments.
 
-The current prototype investment decision remains **HOLD**. Task 01 is complete for its bounded reviewed scope; gates 02–05 remain open.
+As at this 4 October snapshot the prototype investment decision was **HOLD** and
+gates 02–05 were open; the current status above supersedes both (G01 is **GO** and
+gates 02 and 04 are resolved).
 Completed local experiments are preparation, not physical-host, radio or product
 acceptance. Evidence below includes archived repository records and the A01 local
 rechecks; no physical-host or radio measurements are implied. Original project

@@ -1,6 +1,6 @@
 # 0014 — Authenticated BLE pairing exchange
 
-Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 and R3-04 open; R3-03 resolved 21 Dec 2026 (commit `be4c197`): both harnesses force authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`) and the gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works downgrade); bench-proven end-to-end with a real phone as central - matching session numbers 936129 on both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`; R3-04's phone-side owner confirmation demonstrated by the maintainer's deliberate Pair tap; R3-04's Drive-side confirmation implemented (commit `6530df5`): the harness shows the LE-SC session number on the onboard SSD1306 OLED and the PRG button (GPIO0) gates `gap_passkey` plus a single-use `owner_confirmed` flag passed to `pair()`, so a trusted-list add requires the owner's confirmation action rather than merely an open window; driver bench-verified at the radio level on 21 Dec 2026 (a button press gated `gap_passkey`, the OLED and phone showed the same numeric-comparison number, and the link reached `enc=1 auth=1` / `BOND_BONDED`; that run paired through Android settings, so the combined probe-app pair-command run remains optional next evidence); bonding key persistence (NVS) and the R3-07/08/09 design gaps remain open
+Status: Accepted (direction); implemented, host-tested and bench-proven 20 Dec 2026; round-2 re-review confirmed F-01/F-02/F-03 closed and fixed R2-02; R2-01 (cleartext secret) resolved 21 Dec 2026 with a BLE LE Secure Connections encryption gate, bench-proven both ways; round-3 review (21 Dec 2026) independently verified R2-01 closed and fixed the R3-01 reassembly DoS, but returned fail_closed with R3-03 and R3-04 open; R3-03 resolved 21 Dec 2026 (commit `be4c197`): both harnesses force authenticated LE-SC numeric comparison (`io=1`, `mitm=True`, never `io=3`) and the gate requires an encrypted AND authenticated link (`0x06` refuses a Just-Works downgrade); bench-proven end-to-end with a real phone as central - matching session numbers 936129 on both sides, enc=1 auth=1, `PERIPH_PAIRED` status `0x00`; R3-04's phone-side owner confirmation demonstrated by the maintainer's deliberate Pair tap; R3-04's Drive-side confirmation implemented (commit `6530df5`): the harness shows the LE-SC session number on the onboard SSD1306 OLED and the PRG button (GPIO0) gates `gap_passkey` plus a single-use `owner_confirmed` flag passed to `pair()`, so a trusted-list add requires the owner's confirmation action rather than merely an open window; driver bench-verified at the radio level on 21 Dec 2026 (a button press gated `gap_passkey`, the OLED and phone showed the same numeric-comparison number, and the link reached `enc=1 auth=1` / `BOND_BONDED`; that run paired through Android settings, so the combined probe-app pair-command run remains optional next evidence); bonding key persistence now has a host-tested seam (`wawet_store.py`, 22 Dec 2026: plaintext snapshot/restore of pairing state + secrets - the accepted MVP tradeoff) with board wiring deferred to the production BLE app, so integrity-protected NVS and the R3-07/08/09 wire design (options drafted in `ble-wire-contracts-options.md`) remain open
 Date: 20 December 2026
 
 ## Context and evidence
@@ -113,9 +113,11 @@ bench harnesses were updated to match.
   state and refuses a cleartext pair frame with a new status `0x05`, and the central
   pairs before any GATT traffic so the secret only ever rides the ciphertext.
   Bench-proven both ways (encrypted -> paired `0x00`; cleartext -> rejected `0x05`),
-  closing R2-01's passive-capture exposure. What remains: bonded-key persistence —
-  the bench holds keys in RAM, but a production Drive must persist them to NVS/flash
-  so keys survive a power cycle and reconnects skip re-pairing.
+  closing R2-01's passive-capture exposure. Bonded-key persistence now has a
+  host-tested seam (`wawet_store.py`: snapshot/restore of pairing state + secrets);
+  what remains is wiring a board `FileStore` into the production app so keys
+  survive a power cycle, and integrity-protecting the store (it is plaintext on
+  flash - the accepted MVP tradeoff).
 - The remote window-opener (op `0x10`) exists **only** in the committed test
   harness and must never reach a production build (F-07).
 - Numeric-comparison confirmation (the maintainer design input above): the
@@ -165,7 +167,7 @@ captured credential nor overwrite a trusted identity nor claim a session. That
 bound holds only while the secret stays secret - the pair frame now rides an
 LE Secure Connections encrypted link (R2-01 resolved 21 Dec 2026), so a passive
 in-range observer no longer captures the secret in cleartext and a cleartext pair
-attempt is refused (`0x05`); bonding key persistence (NVS) remains incomplete. The MITM
+attempt is refused (`0x05`); bonding key persistence now has a host-tested seam (`wawet_store.py`), with board wiring + integrity protection remaining. The MITM
 resistance is stronger but still must be **earned by testing** — the Drive-side
 button + OLED confirmation is now wired (commit `6530df5`: the number shows on
 the SSD1306 and the PRG button gates `gap_passkey` plus a single-use
@@ -198,9 +200,10 @@ pairs more than one Drive per phone.
 **Resolved 21 Dec 2026:** R2-01's headline (cleartext pair secret) is closed by BLE
 LE Secure Connections encryption gating - the Drive refuses a cleartext pair frame
 (`0x05`), bench-proven both ways - so the blocking condition for cleartext capture
-is met. Remaining before field deployment: bonding key persistence (NVS), physical
-button wiring, numeric-comparison display integration, plus the low/info residuals
-(R2-03..R2-08) and the D09 call (R2-09).
+is met. Remaining before field deployment: board wiring of the persistence seam
+(the `wawet_store.py` seam is built + host-tested) plus its integrity protection,
+physical button wiring, numeric-comparison display integration, plus the low/info
+residuals (R2-03..R2-08) and the D09 call (R2-09).
 
 **Round-3 review 21 Dec 2026:** an independent adversarial re-review (fresh
 context) returned **fail_closed**. It independently reproduced both R2-01 bench
@@ -238,8 +241,11 @@ PRG-button press gated `gap_passkey`, the OLED and phone showed the same
 numeric-comparison number 850301, and the link reached `enc=1 auth=1` /
 `BOND_BONDED`; that run paired through Android settings, so the combined
 probe-app pair-command run remains optional next evidence). Still open and blocking field deployment: integrity-protected NVS
-bonding (tombstones and keys are RAM-only, so a stolen phone re-admits after
-reboot), the R3-07/08/09 design gaps and the D09 call. A field-deployment
+bonding (the `wawet_store.py` persistence seam is built + host-tested, but the
+board store is not yet wired and is plaintext, so a live board still holds
+tombstones and keys in RAM and a stolen phone re-admits after reboot), the
+R3-07/08/09 wire design (options drafted in `ble-wire-contracts-options.md`) and
+the D09 call. A field-deployment
 re-review should follow once NVS bonding is wired (R3-04's radio-level bench
 verification is complete on 21 December 2026; the combined probe-app run is
 optional).

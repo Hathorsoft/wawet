@@ -1,5 +1,11 @@
 # Next work packages — 5 October 2026
 
+> **SUPERSEDED (22 December 2026).** This plan predates the MVP pivot: G01 is now
+> **GO** (maintainer, 18 Dec 2026), the architecture consolidated onto the MCU
+> (no separate Linux SBC / Zero 2 W host), and the work is now tracked in the
+> consolidated [todo.md](../todo.md) — not here. Retained for history only; do
+> not follow it.
+
 ## TL;DR
 
 Next is **04: measure a real standalone application host**, starting with the

@@ -103,8 +103,9 @@ and the phone showed the same numeric-comparison number, and the link reached
 `enc=1 auth=1` / `BOND_BONDED` (that verification run paired through Android
 settings; the app-layer pair-command frame under owner confirmation stays
 covered by the host tests and the R3-03 full-flow run). The window-open button
-remains simulated (`open_window()`); bonded-key persistence (NVS) is still
-incomplete. The LoRa command path keeps its
+remains simulated (`open_window()`); bonded-key persistence now has a
+host-tested seam (`wawet_store.py`: snapshot/restore of pairing state and secrets),
+with board `FileStore` wiring deferred to the production BLE app. The LoRa command path keeps its
 pre-provisioned MVP bench keys; this is the BLE control-channel ownership flow (D07).
 
 **EMPIRICAL FINDING (corrected, 19 December 2026, Wawet-7288, BLE advertising
