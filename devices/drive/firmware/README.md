@@ -81,8 +81,33 @@ Validated 19 December 2026:
   transmitter and is covered by the bearer exchange.
 
 This is a scaffold: GNSS integration, tactile UI, power and BLE are still ahead
-(A04); the location/time source is decided (ADR 0012 — onboard GNSS, module
-ordered) with the receive core pre-built below.
+(A04); the location/time source is settled (ADR 0012 — best-of-both onboard
+GNSS + phone, see the Location hybrid section below) with the receive core
+pre-built below.
+
+## Location hybrid (best-of-both GNSS + phone)
+
+`wawet_location.py` implements the ADR 0012 best-of-both location decision: the
+Drive uses both its onboard GNSS and a paired phone's location, adopting whichever
+has the best available fix. It sits behind the app core's agnostic
+`LocationProvider` seam, so `DriveApp` needs no edit - pass a `LocationSelector`
+as the app's `location`.
+
+* `GnssLocationProvider` ages the `wawet_gps.NmeaParser` fix against the injected
+  clock (D03: a stale fix is withheld) and honours the parser's `fresh` gate.
+* `PhoneLocationProvider` holds the latest phone-supplied fix - the seam BLE op
+  0x03 ("supply fresh location/time") will call - aged against the clock.
+* `LocationSelector` returns the first fresh fix in preference order (GNSS first:
+  a fresh GNSS fix is the more accurate standalone source), so the phone covers
+  the indoor / vehicle-blocked cases and a report is withheld when neither source
+  is fresh (D03).
+
+Pure Python (no board imports): host-tested by `tests/test_wawet_location_host.py`
+(20 tests). Board integration (feeding NMEA from the UART into the parser and
+wiring the selector into the running app) and the op-0x03 wire body land with the
+module's physical validation (card 06) and the BLE control path; no onboard fix
+has been acquired on hardware yet (sky view), so the GNSS source is
+host-validated only for now.
 
 ## GPS/NMEA receive core (pre-built; module fitted 21 December, reception proven)
 
@@ -238,6 +263,13 @@ App-core integration smoke (one board, receive-only — no RF, not a flash):
 1. `mpremote connect /dev/ttyACM<n> fs cp wawet_app.py wawet_proto.py wawet_sec.py wawet_lora.py integration_smoke.py :`
 2. `mpremote connect /dev/ttyACM<n> exec "import integration_smoke"` — expect
    `RADIO_UP`, `POLLED 10` and `INTEGRATION_SMOKE_OK`.
+
+Location hybrid (host-only; no board harness yet):
+
+1. Covered by the repo gate: `python -m unittest tests.test_wawet_location_host`
+   (20 tests). The hybrid is pure Python behind the app's `LocationProvider`
+   seam; board integration (UART feed + running-app wiring) lands with the
+   module's physical validation (card 06).
 
 The test key material is a public deterministic fixture (`bytes(range(...))`),
 not a secret; it exists only so CPython and the device encode identical frames,

@@ -14,10 +14,13 @@ behind A04 prerequisites sits behind injected seams so this core stays
 host-testable (``tests/test_wawet_app_host.py``) and runs on the board against
 real peripherals:
 
-* ``location`` - a ``LocationProvider`` (``fix()``). The source (onboard GNSS
-  vs phone-over-BLE) is an unsettled product decision (card 06); the seam is
-  deliberately agnostic. ``NoLocation`` is the default: with no fresh fix a
-  report is withheld, never invented (requirement D03).
+* ``location`` - a ``LocationProvider`` (``fix()``); the seam is deliberately
+  agnostic. Card 06 is settled (ADR 0012, clarified 22 December 2026): the
+  Drive uses both onboard GNSS and phone location and adopts the best available
+  fix - see ``wawet_location.py`` (``LocationSelector`` over
+  ``GnssLocationProvider``/``PhoneLocationProvider``), which plugs into this
+  seam with no app-core edit. ``NoLocation`` is the default: with no fresh fix
+  a report is withheld, never invented (requirement D03).
 * Tactile UI and power management (cards 10, 11) are future seams; their designs
   are unsettled, so this core does not pre-commit them. BLE pairing/ownership
   (card 16) is no longer unsettled: it has its own authenticated policy core

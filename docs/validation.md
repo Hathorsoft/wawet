@@ -848,5 +848,20 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   high-confidence configuration, an **open-window run with the antenna above the
   glass plane (no glass in the signal path)** or the widest unobstructed sky
   view. No RF transmitted (receive-only).
+- **Location hybrid implemented (card 06 / ADR 0012):** the best-of-both
+  location selection - onboard GNSS plus phone, adopting the best available fix
+  - now exists as `devices/drive/firmware/wawet_location.py`, behind the app's
+  existing agnostic `LocationProvider` seam, so `DriveApp` needed no edit. It
+  provides `GnssLocationProvider` (ages the NMEA parser's fix against the clock,
+  honouring the D03 `fresh` gate), `PhoneLocationProvider` (holds the latest
+  phone-supplied fix - the BLE op 0x03 ingest seam - aged against the clock) and
+  `LocationSelector` (first fresh fix in preference order wins: GNSS preferred,
+  phone covering the indoor / vehicle-blocked cases, withheld when neither is
+  fresh per D03). Pure Python, host-tested by `tests/test_wawet_location_host.py`
+  (20 tests: selection policy, D03 ageing/withholding on both sources,
+  real-parser integration, end-to-end wiring into `DriveApp.report`). Repo gate
+  green at 298 tests. Board integration (UART feed + running-app wiring) and the
+  op-0x03 wire body land with the module's physical validation (card 06) and the
+  BLE control path; no RF transmitted and no gate flipped by this change.
 
 No gate was flipped and no card was marked complete by this work.
