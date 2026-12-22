@@ -15,6 +15,8 @@ No final electronics SKU is approved. These ten questions gate the product:
 | 9 | Which antenna, mount and power choices survive vehicle use? | Antenna-placement RF results, heat/UV/vibration tests, cranking and parked draw measurements |
 | 10 | Can upstream licensing and contributor rights support the intended ecosystem? | Exact-version legal review and documented distribution scope |
 
+Direction confirmed (maintainer, 22 December 2026): onboard GNSS as the Drive's primary location/time source with phone location as hybrid fallback (ADR 0012). Priority 3 stays open pending no-phone cold/warm-start, poor-sky, accuracy/time and BOM evidence (card 06).
+
 Additional engineering questions: time without a fix, report location offset,
 regional provisioning without routine phone dependency, pairing UX without a
 display, update recovery, privacy-preserving diagnostics and lifetime support.

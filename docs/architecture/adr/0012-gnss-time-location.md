@@ -96,6 +96,20 @@ validity and accuracy measurement (card 06) are underway via a 10-minute
 acquisition run; sky view governs fix timing (the antenna is integrated, not
 mated separately).
 
+## Update — 22 December 2026 (direction re-confirmed after window-run #1)
+
+Window-run #1 (card 06) added field evidence that GNSS fix acquisition needs good
+sky view: at a window, satellites in view rose from 0-2 (indoors) to 6 and C/N0
+max rose from 26 to 44 dB-Hz, but only two satellites cleared 35 dB-Hz, so no fix
+was acquired and the report was withheld per D03 rather than invented. The
+maintainer re-confirmed the GNSS-primary direction on 22 December 2026: the Drive
+is a vehicle device with sky view in normal use (driving, parked outdoors), so
+GNSS serves the core case; deep-indoor no-fix is handled by D03 withholding, with
+phone location remaining the hybrid fallback per the revisit gate below.
+Open-question priority 3's direction is confirmed but stays open pending
+fix/TTFF/accuracy/BOM evidence (card 06). No gate was flipped and no card was
+closed by this re-confirmation.
+
 ## Revisit gate
 
 If validation shows GNSS location/time is not reliable enough for D03 under
