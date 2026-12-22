@@ -831,5 +831,22 @@ dependency-free invariant holds (`pyproject.toml` `dependencies = []`).
   GNSS receive chain is fully validated; TTFF/fix-validity measurement needs
   clear sky view (the maintainer offered to reposition the hardware). No RF
   transmitted (receive-only).
+- **GNSS window-run #1 at a window (card 06):** the first repositioned,
+  unattended run. The arm-flag-gated 600 s harness ran on the final board
+  (`d40592537954`) from a **power bank** and completed cleanly: `ACQ_DONE
+  window=600s`, **6,101 sentences**, `checksum=0, malformed=0, overflow=0`
+  (`parse_error=71`, the benign no-fix empty-field path); the power bank
+  sustained the full window, validating unattended field power for the first
+  time. **Sky view improved markedly over the indoor baseline**: satellites in
+  view reached 6 (vs 0–2) and C/N0 max reached 44 dB-Hz (vs 26), settling at
+  `cn0_avg≈29`. **Still no fix**: only two satellites cleared 35 dB-Hz (BeiDou
+  PRN35 at 39, GPS PRN29 at 36) and the rest were marginal (18–26), below
+  reliable nav-data decode, so the receiver tracked but could not solve (GSA
+  `fix_type=1`, 0 sats used, DOP 25.5; `ANTENNA OPEN` inert as expected).
+  Consistent with the adversarial pre-flight review: residual glass attenuation
+  and/or limited sky view still caps C/N0 below fix quality. Next step is the
+  high-confidence configuration, an **open-window run with the antenna above the
+  glass plane (no glass in the signal path)** or the widest unobstructed sky
+  view. No RF transmitted (receive-only).
 
 No gate was flipped and no card was marked complete by this work.
